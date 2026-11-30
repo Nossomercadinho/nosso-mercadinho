@@ -131,7 +131,7 @@ export function permissoesDaRota(req: Request): string[] {
   if (caminho.startsWith('/api/vendas')) return leitura && /^\/api\/vendas\/\d+$/.test(caminho) ? ['pdv', 'vendas'] : ['pdv'];
   if (caminho.startsWith('/api/clientes-prazo')) return leitura ? ['clientes', 'pdv'] : ['clientes'];
   if (caminho.startsWith('/api/fechamento-diario')) return ['fechamento'];
-  if (caminho.startsWith('/api/financeiro/faturamento-mensal')) return ['financeiro'];
+  if (caminho.startsWith('/api/financeiro/faturamento-mensal') || caminho.startsWith('/api/financeiro/custos-implantacao')) return ['financeiro'];
   if (caminho.startsWith('/api/financeiro/resumo')) return ['financeiro'];
   if (caminho.startsWith('/api/financeiro/fluxo-caixa')) return ['financeiro'];
   if (caminho.startsWith('/api/financeiro/fechamentos-caixa')) return ['financeiro', 'fechamento'];

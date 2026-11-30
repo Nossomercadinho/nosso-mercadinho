@@ -17,6 +17,7 @@ import fornecedoresRoutes from './routes/fornecedores.routes';
 import authRoutes from './routes/auth.routes';
 import nfeRoutes from './routes/nfe.routes';
 import financeiroRoutes from './routes/financeiro.routes';
+import custosImplantacaoRoutes from './routes/custos-implantacao.routes';
 import faturamentoMensalRoutes from './routes/faturamento-mensal.routes';
 import executoresRoutes from './routes/executores.routes';
 import vendasRoutes from './routes/vendas.routes';
@@ -188,6 +189,14 @@ app.use(
   autorizarModuloRota,
   autorizarEscopoLoja,
   nfeRoutes
+);
+
+app.use(
+  '/api/financeiro/custos-implantacao',
+  autenticarToken,
+  autorizarModuloRota,
+  autorizarEscopoLoja,
+  custosImplantacaoRoutes
 );
 
 app.use(

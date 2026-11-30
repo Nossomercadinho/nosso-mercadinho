@@ -4146,6 +4146,73 @@
           "referencedColumn": "id"
         }
       ]
+    },
+    {
+      "name": "custos_implantacao",
+      "identityColumn": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "unidade",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "categoria",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "data",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "fornecedor",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "valor_centavos",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "atualizado_por",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "versao",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "foreignKeys": [
+        {
+          "column": "atualizado_por",
+          "table": "usuarios",
+          "referencedColumn": "id"
+        }
+      ]
     }
   ]
 }
