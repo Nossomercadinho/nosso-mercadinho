@@ -1,3 +1,4 @@
+import CustosImplantacao from '../features/implantacao/CustosImplantacao';
 import HistoricoFaturamento from '../features/faturamento/HistoricoFaturamento';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import { apiFetch, sincronizarFechamentosFinanceiro } from '../services/apiClient';
@@ -261,13 +262,13 @@ function fetchAutenticado(
 }
 
 export default function Financeiro() {
-  const [verHistorico, setVerHistorico] = useState(false);
-  return verHistorico
-    ? <HistoricoFaturamento voltar={() => setVerHistorico(false)} />
-    : <MovimentacoesFinanceiras abrirHistorico={() => setVerHistorico(true)} />;
+  const [pagina, setPagina] = useState<'movimentacoes' | 'historico' | 'implantacao'>('movimentacoes');
+  if (pagina === 'historico') return <HistoricoFaturamento voltar={() => setPagina('movimentacoes')} />;
+  if (pagina === 'implantacao') return <CustosImplantacao voltar={() => setPagina('movimentacoes')} />;
+  return <MovimentacoesFinanceiras abrirHistorico={() => setPagina('historico')} abrirImplantacao={() => setPagina('implantacao')} />;
 }
 
-function MovimentacoesFinanceiras({ abrirHistorico }: { abrirHistorico: () => void }) {
+function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao }: { abrirHistorico: () => void; abrirImplantacao: () => void }) {
   const { lojaAtiva, lojas: lojasAutorizadas, selecionarLoja } = useLoja();
   const cargaFinanceiro = useRef(0);
   const idLojaAtiva = lojaAtiva ? String(lojaAtiva.id) : '';
@@ -2581,6 +2582,11 @@ Os totais do Financeiro serão recalculados.`
         </div>
 
         <div className="financeiro-header-acoes">
+          {acessoGerencial && lojasAutorizadas.some(loja => loja.id === 1) && (
+            <button type="button" className="financeiro-btn-fechamento" onClick={abrirImplantacao}>
+              Custos de Implantação
+            </button>
+          )}
           {acessoGerencial && (
             <button type="button" className="financeiro-btn-fechamento" onClick={abrirHistorico}>
               Histórico de Faturamento Mensal

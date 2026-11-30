@@ -6,7 +6,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const sqlite3 = require('sqlite3');
 const bcrypt = require('bcrypt');
 
@@ -61,6 +61,29 @@ test('API aplica papéis e isolamento de mercados durante sessões já autentica
   await request('/lojas/1/locais', token, 'GET', null, 403);
   await request('/estoque?lojaId=1', token, 'GET', null, 403);
   await request('/estoque/entrada', token, 'POST', { lojaId: loja2, localId: 1 }, 403);
+
+  const implantacao = '/financeiro/custos-implantacao';
+  const custo = {
+    unidade: 'Golf Ville', categoria: 'Mão de obra', data: '2026-11-30',
+    descricao: 'Montagem', fornecedor: '', valor_centavos: 125050, versao: 0,
+  };
+  const custoUrl = implantacao + '/' + randomUUID();
+  await request(implantacao, null, 'GET', null, 401, 1);
+  await request(implantacao, token, 'GET', null, 403, 1);
+  await request(implantacao, token, 'GET', null, 403, loja2);
+  await request(custoUrl, token, 'PUT', custo, 403, 1);
+  await request(custoUrl, admin, 'PUT', { ...custo, data: '2026-02-30' }, 400, 1);
+  const movimentacoesAntes = await get('SELECT COUNT(*) AS quantidade FROM financeiro_lancamentos');
+  await request(custoUrl, admin, 'PUT', custo, 200, 1);
+  await request(custoUrl, admin, 'PUT', custo, 409, 1);
+  await request(custoUrl, admin, 'PUT', { ...custo, valor_centavos: 150050, versao: 1 }, 200, 1);
+  await request(custoUrl, admin, 'PUT', { ...custo, versao: 1 }, 409, 1);
+  const custos = await request(implantacao, admin, 'GET', null, 200, 1);
+  assert.deepEqual(custos.unidades, ['Maison', 'Saveiros', 'Golf Ville', 'Santa Paula']);
+  assert.deepEqual(custos.registros, [
+    { ...custo, id: custoUrl.split('/').at(-1), valor_centavos: 150050, versao: 2 },
+  ]);
+  assert.deepEqual(await get('SELECT COUNT(*) AS quantidade FROM financeiro_lancamentos'), movimentacoesAntes);
 
   const produto = await run('INSERT INTO produtos (ean,nome,preco_custo,preco_venda,estoque) VALUES (?,?,2,5,999)', ['7890000000099', 'Produto compartilhado']);
   await run('INSERT INTO estoque_saldos (produto_id,loja_id,local_id,quantidade,custo_medio) VALUES (?,1,1,100,2)', [produto]);

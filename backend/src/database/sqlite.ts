@@ -129,6 +129,20 @@ db.serialize(() => {
 
   db.run('CREATE INDEX IF NOT EXISTS faturamento_mensal_ano_mes_idx ON faturamento_mensal (ano, mes)');
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS custos_implantacao (
+      id text PRIMARY KEY NOT NULL,
+      unidade text NOT NULL CHECK (unidade IN ('Maison', 'Saveiros', 'Golf Ville', 'Santa Paula')),
+      categoria text NOT NULL,
+      data text NOT NULL,
+      descricao text NOT NULL,
+      fornecedor text NOT NULL,
+      valor_centavos integer NOT NULL CHECK (valor_centavos BETWEEN 1 AND 999999999999),
+      atualizado_por integer NOT NULL REFERENCES usuarios(id),
+      versao integer NOT NULL CHECK (versao > 0)
+    )
+  `);
+
   /*
   |--------------------------------------------------------------------------
   | LOCAIS DE ESTOQUE
