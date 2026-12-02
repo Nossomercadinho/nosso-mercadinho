@@ -4,6 +4,8 @@ import { useDadosCompartilhados } from '../../hooks/useDadosCompartilhados';
 import { apiFetch } from '../../services/apiClient';
 import './lista-compras.css';
 
+type Unidade = { id: number; nome: string };
+
 type Item = {
   id: string;
   produto: string;
@@ -14,10 +16,13 @@ type Item = {
   versao: number;
 };
 
+type ItemDaUnidade = Item & { unidade: Unidade };
+
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
-export default function ListaCompras({ loja }: { loja: number }) {
-  const [itens, setItens] = useState<Item[] | null>(null);
+export default function ListaCompras({ unidades, geral }: { unidades: Unidade[]; geral: boolean }) {
+  const [itens, setItens] = useState<ItemDaUnidade[] | null>(null);
+  const [destino, setDestino] = useState(() => unidades.length === 1 ? String(unidades[0].id) : '');
   const [produto, setProduto] = useState('');
   const [erro, setErro] = useState('');
   const [erroConexao, setErroConexao] = useState(false);
@@ -29,14 +34,21 @@ export default function ListaCompras({ loja }: { loja: number }) {
   async function carregar() {
     const ordem = ++leitura.current;
     try {
-      const resposta = await apiFetch('/api/lista-compras', {
-        headers: { 'X-Loja-Id': String(loja) },
-        cache: 'no-store',
-      });
-      if (!resposta.ok) throw new Error();
-      const dados = await resposta.json();
+      const listas = await Promise.all(unidades.map(async unidade => {
+        const resposta = await apiFetch('/api/lista-compras', {
+          headers: { 'X-Loja-Id': String(unidade.id) },
+          cache: 'no-store',
+        });
+        if (!resposta.ok) throw new Error();
+        const dados: { itens: Item[] } = await resposta.json();
+        return dados.itens.map(item => ({ ...item, unidade }));
+      }));
       if (ordem === leitura.current) {
-        setItens(dados.itens);
+        setItens(listas.flat().sort((a, b) =>
+          Number(a.pego) - Number(b.pego)
+          || a.produto.localeCompare(b.produto, 'pt-BR')
+          || a.unidade.nome.localeCompare(b.unidade.nome, 'pt-BR'),
+        ));
         setErroConexao(false);
       }
     } catch {
@@ -44,12 +56,13 @@ export default function ListaCompras({ loja }: { loja: number }) {
     }
   }
 
-  useEffect(() => { void carregar(); }, [loja]);
+  useEffect(() => { void carregar(); }, []);
   useDadosCompartilhados(carregar, 3000);
 
-  async function salvar(id: string, dados: object) {
-    if (pendentes.current.has(id)) return false;
-    pendentes.current.add(id);
+  async function salvar(loja: number, id: string, dados: object) {
+    const chave = loja + ":" + id;
+    if (pendentes.current.has(chave)) return false;
+    pendentes.current.add(chave);
     setErro('');
     try {
       const resposta = await apiFetch('/api/lista-compras/' + id, {
@@ -67,7 +80,7 @@ export default function ListaCompras({ loja }: { loja: number }) {
       return false;
     } finally {
       await carregar();
-      pendentes.current.delete(id);
+      pendentes.current.delete(chave);
     }
   }
 
@@ -77,9 +90,13 @@ export default function ListaCompras({ loja }: { loja: number }) {
       setErro('Informe o produto.');
       return;
     }
+    if (!unidades.some(unidade => unidade.id === Number(destino))) {
+      setErro('Selecione a unidade do item.');
+      return;
+    }
     idInclusao.current ??= crypto.randomUUID();
     setGravando(true);
-    if (await salvar(idInclusao.current, { acao: 'adicionar', produto })) {
+    if (await salvar(Number(destino), idInclusao.current, { acao: 'adicionar', produto })) {
       setProduto('');
       idInclusao.current = null;
     }
@@ -89,11 +106,18 @@ export default function ListaCompras({ loja }: { loja: number }) {
   const pegos = itens?.filter(item => item.pego).length ?? 0;
   return (
     <section className="lista-compras" aria-label="Lista de compras">
-      <form className="lista-compras-adicionar" onSubmit={adicionar}>
+      <form className="lista-compras-adicionar" data-geral={geral} onSubmit={adicionar}>
         <label>Produto
           <input required maxLength={160} value={produto} disabled={gravando}
             onChange={e => { idInclusao.current = null; setProduto(e.target.value); }} placeholder="Ex. Água mineral 500 ml" />
         </label>
+        {geral && <label>Unidade do item
+          <select required value={destino} disabled={gravando}
+            onChange={e => { idInclusao.current = null; setDestino(e.target.value); }}>
+            <option value="">Selecione a unidade</option>
+            {unidades.map(unidade => <option value={unidade.id} key={unidade.id}>{unidade.nome}</option>)}
+          </select>
+        </label>}
         <button type="submit" disabled={gravando}>{gravando ? 'Adicionando…' : 'Adicionar item'}</button>
       </form>
 
@@ -101,17 +125,18 @@ export default function ListaCompras({ loja }: { loja: number }) {
       {erroConexao && <p role="status">Não foi possível atualizar a lista. Tentando reconectar…</p>}
       {itens && <p className="lista-compras-contagem">{pegos} de {itens.length} itens pegos</p>}
       {!itens && !erroConexao && <p>Carregando lista…</p>}
-      {itens?.length === 0 && <p>A lista desta unidade está vazia.</p>}
+      {itens?.length === 0 && <p>A lista está vazia.</p>}
       <ul className="lista-compras-itens">
-        {itens?.map(item => <Linha key={item.id} item={item} salvar={salvar} informarErro={setErro} />)}
+        {itens?.map(item => <Linha key={item.unidade.id + ":" + item.id} item={item} mostrarUnidade={geral} salvar={salvar} informarErro={setErro} />)}
       </ul>
     </section>
   );
 }
 
-function Linha({ item, salvar, informarErro }: {
-  item: Item;
-  salvar: (id: string, dados: object) => Promise<boolean>;
+function Linha({ item, mostrarUnidade, salvar, informarErro }: {
+  item: ItemDaUnidade;
+  mostrarUnidade: boolean;
+  salvar: (loja: number, id: string, dados: object) => Promise<boolean>;
   informarErro: (erro: string) => void;
 }) {
   const [editando, setEditando] = useState<{ quantidade: string; custo: string } | null>(null);
@@ -130,7 +155,7 @@ function Linha({ item, salvar, informarErro }: {
   async function atualizar(dados: object, versao = item.versao) {
     setOcupado(true);
     try {
-      return await salvar(item.id, { ...dados, versao });
+      return await salvar(item.unidade.id, item.id, { ...dados, versao });
     } finally {
       setOcupado(false);
     }
@@ -159,7 +184,10 @@ function Linha({ item, salvar, informarErro }: {
       <label className="lista-compras-check">
         <input type="checkbox" checked={item.pego} disabled={ocupado}
           onChange={e => void atualizar({ acao: 'marcar', pego: e.target.checked })} />
-        <strong>{item.produto}</strong>
+        <span className="lista-compras-identificacao">
+          <strong>{item.produto}</strong>
+          {mostrarUnidade && <span className="lista-compras-unidade-item">{item.unidade.nome}</span>}
+        </span>
       </label>
       <p>Último custo unitário <strong>{item.custo_anterior_centavos == null ? 'Sem histórico' : moeda.format(item.custo_anterior_centavos / 100)}</strong></p>
       <form className="lista-compras-custo" onSubmit={registrarCusto}>

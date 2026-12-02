@@ -1727,7 +1727,8 @@ export default function Compras() {
   */
 
   if (mostrarLista) {
-    const unidade = lojasPermitidas.find(loja => loja.id === lojaLista) ?? lojaAtiva;
+    const unidade = lojasPermitidas.find(loja => loja.id === lojaLista);
+    const unidadesDaLista = unidade ? [unidade] : lojasPermitidas;
     return (
       <div className="compras-page">
         <div className="page-header">
@@ -1736,14 +1737,16 @@ export default function Compras() {
             Voltar a Compras
           </button>
         </div>
-        {unidade ? (
+        {lojasPermitidas.length > 0 ? (
           <>
             <label className="lista-compras-unidade">Unidade
-              <select value={unidade.id} onChange={evento => setLojaLista(Number(evento.target.value))}>
+              <select value={unidade?.id ?? ''} onChange={evento => setLojaLista(Number(evento.target.value) || null)}>
+                <option value="">Todas as unidades</option>
                 {lojasPermitidas.map(loja => <option key={loja.id} value={loja.id}>{loja.nome}</option>)}
               </select>
             </label>
-            <ListaCompras key={unidade.id} loja={unidade.id} />
+            <ListaCompras key={unidade ? String(unidade.id) : 'geral:' + unidadesDaLista.map(loja => loja.id).join(',')}
+              unidades={unidadesDaLista} geral={!unidade} />
           </>
         ) : <p>Nenhuma unidade disponível para este acesso.</p>}
       </div>
