@@ -4271,6 +4271,12 @@
           "type": "integer",
           "nullable": false,
           "default": "1"
+        },
+        {
+          "name": "quantidade_comprada",
+          "type": "numeric",
+          "nullable": true,
+          "default": null
         }
       ],
       "foreignKeys": [

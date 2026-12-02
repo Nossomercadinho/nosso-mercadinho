@@ -60,7 +60,7 @@ test('contrato PostgreSQL contém as tabelas e colunas criadas pelo runtime SQLi
 
 test('schema preserva identidades, códigos, flags e isolamento da Data API', () => {
   assert.equal(contract.tables.length, 45);
-  assert.equal(contract.tables.reduce((n, t) => n + t.columns.length, 0), 499);
+  assert.equal(contract.tables.reduce((n, t) => n + t.columns.length, 0), 500);
   assert.equal(contract.tables.reduce((n, t) => n + t.foreignKeys.length, 0), 108);
   const created = new Set();
   for (const table of contract.tables) {

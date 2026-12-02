@@ -76,12 +76,18 @@ test('mercado ativo isola clientes, fornecedores, financeiro e NF-e mesmo para a
     const depois = (await request('/lista-compras', 1)).itens;
     assert.ok(depois.every(item => item.pego));
     await alterar(agua, { acao: 'marcar', versao: 1, pego: false }, 409);
-    await alterar(agua, { acao: 'custo', versao: 2, custo: 459 });
+    await alterar(agua, { acao: 'registrar_compra', versao: 2, quantidadeComprada: 1.0001, custo: 459 }, 400);
+    await alterar(agua, { acao: 'registrar_compra', versao: 2, quantidadeComprada: 3.5, custo: 459 });
+    const comprada = (await request('/lista-compras', 1)).itens.find(item => item.id === agua);
+    assert.equal(comprada.quantidade_comprada, 3.5);
+    assert.equal(comprada.custo_centavos, 459);
+    assert.equal(comprada.pego, true);
     await alterar(agua, { acao: 'arquivar', versao: 3 });
-    await adicionar(novaAgua, 'agua 500 ml');
+    await request(`/lista-compras/${novaAgua}`, 1, 'PUT', { acao: 'adicionar', produto: 'agua 500 ml' });
     const nova = (await request('/lista-compras', 1)).itens.find(item => item.id === novaAgua);
     assert.equal(nova.custo_anterior_centavos, 459);
     assert.equal(nova.custo_centavos, null);
+    assert.equal(nova.quantidade_comprada, null);
     assert.equal(nova.pego, false);
   });
   // Seed a legacy supplier before the additive migration; it must stay in Matriz.
