@@ -143,6 +143,22 @@ db.serialize(() => {
     )
   `);
 
+  db.run(`CREATE TABLE IF NOT EXISTS lista_compras_itens (
+  id text PRIMARY KEY NOT NULL,
+  loja_id integer NOT NULL REFERENCES lojas(id),
+  produto text NOT NULL,
+  produto_chave text NOT NULL,
+  quantidade numeric NOT NULL CHECK (quantidade > 0),
+  pego integer NOT NULL DEFAULT 0 CHECK (pego IN (0, 1)),
+  custo_centavos integer CHECK (custo_centavos BETWEEN 1 AND 999999999999),
+  arquivado_em text,
+  versao integer NOT NULL DEFAULT 1 CHECK (versao > 0)
+  )`);
+  db.run(`CREATE UNIQUE INDEX IF NOT EXISTS lista_compras_ativo_idx
+  ON lista_compras_itens (loja_id, produto_chave) WHERE arquivado_em IS NULL`);
+  db.run(`CREATE INDEX IF NOT EXISTS lista_compras_historico_idx
+  ON lista_compras_itens (loja_id, produto_chave, arquivado_em DESC)`);
+
   /*
   |--------------------------------------------------------------------------
   | LOCAIS DE ESTOQUE

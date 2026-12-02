@@ -15,6 +15,7 @@ import lojasRoutes from './routes/lojas.routes';
 import estoqueRoutes from './routes/estoque.routes';
 import fornecedoresRoutes from './routes/fornecedores.routes';
 import authRoutes from './routes/auth.routes';
+import listaComprasRoutes from './routes/lista-compras.routes';
 import nfeRoutes from './routes/nfe.routes';
 import financeiroRoutes from './routes/financeiro.routes';
 import custosImplantacaoRoutes from './routes/custos-implantacao.routes';
@@ -181,6 +182,14 @@ app.use(
   autorizarModuloRota,
   autorizarEscopoLoja,
   fornecedoresRoutes
+);
+
+app.use(
+  '/api/lista-compras',
+  autenticarToken,
+  autorizarModuloRota,
+  autorizarEscopoLoja,
+  listaComprasRoutes
 );
 
 app.use(

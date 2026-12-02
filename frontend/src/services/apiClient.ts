@@ -26,7 +26,7 @@ export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
     const metodo=String(init.method||(input instanceof Request?input.method:'GET')).toUpperCase();
     const leituraAuxiliar=/\/financeiro\/sincronizar-fechamentos$|\/nfe\/custos\/(?:ler|conferir|chave)$/.test(path);
     const faturamentoHistorico = path === '/api/financeiro/faturamento-mensal';
-    if(response.ok&&!faturamentoHistorico&&!['GET','HEAD','OPTIONS'].includes(metodo)&&/^\/api\/(?:produtos|estoque|financeiro|nfe|clientes-prazo|fornecedores|fechamento-diario|vendas|lojas)(?:\/|$)/.test(path)&&!leituraAuxiliar)avisarAlteracao();
+    if(response.ok&&!faturamentoHistorico&&!['GET','HEAD','OPTIONS'].includes(metodo)&&/^\/api\/(?:produtos|estoque|financeiro|nfe|clientes-prazo|fornecedores|fechamento-diario|vendas|lojas|lista-compras)(?:\/|$)/.test(path)&&!leituraAuxiliar)avisarAlteracao();
     return response;
   });
 }

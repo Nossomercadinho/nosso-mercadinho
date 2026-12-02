@@ -1,3 +1,4 @@
+import ListaCompras from '../features/lista-compras/ListaCompras';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import TabelaCustosSimples from '../components/TabelaCustosSimples';
 import { apiFetch } from '../services/apiClient';
@@ -226,7 +227,9 @@ function fetchAutenticado(
 }
 
 export default function Compras() {
-  const { lojaAtiva } = useLoja();
+  const { lojaAtiva, lojas: lojasPermitidas } = useLoja();
+  const [mostrarLista, setMostrarLista] = useState(false);
+  const [lojaLista, setLojaLista] = useState<number | null>(null);
   const idLojaAtiva = lojaAtiva ? String(lojaAtiva.id) : '';
   /*
   |--------------------------------------------------------------------------
@@ -1723,6 +1726,30 @@ export default function Compras() {
   |--------------------------------------------------------------------------
   */
 
+  if (mostrarLista) {
+    const unidade = lojasPermitidas.find(loja => loja.id === lojaLista) ?? lojaAtiva;
+    return (
+      <div className="compras-page">
+        <div className="page-header">
+          <h1>Lista de compras</h1>
+          <button type="button" className="secondary-button" onClick={() => setMostrarLista(false)}>
+            Voltar a Compras
+          </button>
+        </div>
+        {unidade ? (
+          <>
+            <label className="lista-compras-unidade">Unidade
+              <select value={unidade.id} onChange={evento => setLojaLista(Number(evento.target.value))}>
+                {lojasPermitidas.map(loja => <option key={loja.id} value={loja.id}>{loja.nome}</option>)}
+              </select>
+            </label>
+            <ListaCompras key={unidade.id} loja={unidade.id} />
+          </>
+        ) : <p>Nenhuma unidade disponível para este acesso.</p>}
+      </div>
+    );
+  }
+
   return (
     <div className="compras-page">
       <div className="page-header">
@@ -1745,6 +1772,9 @@ export default function Compras() {
         </button>
       </div>
 
+      <button type="button" className="primary-button" onClick={() => setMostrarLista(true)}>
+        Abrir lista de compras
+      </button>
       <TabelaCustosSimples onSalvo={()=>{void carregarProdutos();}} />
       <details className="compra-leitura-assistida"><summary>Importação assistida de notas e calculadora detalhada</summary>
       <CustoRealCompras onConfirmada={async (id) => { await Promise.all([carregarNotas(),carregarProdutos()]); await abrirNota(id); }}/></details>

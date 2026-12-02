@@ -6,7 +6,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const sqlite3 = require('sqlite3');
 const bcrypt = require('bcrypt');
 
@@ -51,6 +51,39 @@ test('mercado ativo isola clientes, fornecedores, financeiro e NF-e mesmo para a
   token=(await request('/auth/login',null,'POST',{email:'admin@ativa.test',senha:password})).token;
   const store2=await run("INSERT INTO lojas(empresa_id,nome,tipo) VALUES(1,'Bairro','FILIAL')");
   const local2=await run("INSERT INTO locais_estoque(loja_id,nome,tipo,permite_venda) VALUES(?,'Venda','VENDA',1)",[store2]);
+  await t.test('checklist preserva alterações simultâneas, custos e escopo por unidade', async () => {
+    const agua = randomUUID();
+    const leite = randomUUID();
+    const novaAgua = randomUUID();
+    const adicionar = (id, produto, loja = 1, status = 200) =>
+      request(`/lista-compras/${id}`, loja, 'PUT', { acao: 'adicionar', produto, quantidade: 2 }, status);
+    const alterar = (id, dados, status = 200) =>
+      request(`/lista-compras/${id}`, 1, 'PUT', dados, status);
+
+    await adicionar(agua, 'Água 500 ml');
+    await adicionar(agua, 'Água 500 ml');
+    await adicionar(novaAgua, 'agua 500 ml', 1, 409);
+    await adicionar(leite, 'Leite 1 L');
+    const antes = (await request('/lista-compras', 1)).itens;
+    assert.equal(antes.length, 2);
+    assert.deepEqual((await request('/lista-compras', store2)).itens, []);
+    await request(`/lista-compras/${agua}`, store2, 'PUT', { acao: 'marcar', versao: 1, pego: true }, 409);
+
+    await Promise.all([
+      alterar(agua, { acao: 'marcar', versao: 1, pego: true }),
+      alterar(leite, { acao: 'marcar', versao: 1, pego: true }),
+    ]);
+    const depois = (await request('/lista-compras', 1)).itens;
+    assert.ok(depois.every(item => item.pego));
+    await alterar(agua, { acao: 'marcar', versao: 1, pego: false }, 409);
+    await alterar(agua, { acao: 'custo', versao: 2, custo: 459 });
+    await alterar(agua, { acao: 'arquivar', versao: 3 });
+    await adicionar(novaAgua, 'agua 500 ml');
+    const nova = (await request('/lista-compras', 1)).itens.find(item => item.id === novaAgua);
+    assert.equal(nova.custo_anterior_centavos, 459);
+    assert.equal(nova.custo_centavos, null);
+    assert.equal(nova.pego, false);
+  });
   // Seed a legacy supplier before the additive migration; it must stay in Matriz.
   const legacy=1;
   await t.test('migração conserva cadastro legado na Matriz e novos fornecedores só na ativa',async()=>{

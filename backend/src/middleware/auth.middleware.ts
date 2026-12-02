@@ -147,6 +147,7 @@ export function permissoesDaRota(req: Request): string[] {
     if (leitura && (caminho === '/api/fornecedores' || /^\/api\/fornecedores\/\d+$/.test(caminho))) return ['fornecedores', 'compras', 'financeiro', 'contas'];
     return ['fornecedores', 'compras'];
   }
+  if (caminho.startsWith('/api/lista-compras')) return ['compras'];
   if (caminho.startsWith('/api/nfe')) return ['compras', 'fiscal'];
   if (caminho.startsWith('/api/executores')) return ['estoque', 'compras', 'financeiro', 'contas', 'vendas', 'pdv', 'fechamento'];
   return [];
