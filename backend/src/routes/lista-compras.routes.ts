@@ -14,7 +14,7 @@ router.get('/', async (req: RequestAutenticada, res, next) => {
   await prepararCustoReal();
   res.set('Cache-Control', 'no-store');
   db.all(`
-    SELECT item.id, item.produto, item.quantidade, item.pego, item.custo_centavos, item.versao,
+    SELECT item.id, item.produto, item.quantidade, item.quantidade_comprada, item.pego, item.custo_centavos, item.versao,
       (SELECT anterior.custo_centavos FROM lista_compras_itens anterior
        WHERE anterior.loja_id = item.loja_id AND anterior.produto_chave = item.produto_chave
          AND anterior.arquivado_em IS NOT NULL AND anterior.pego = 1
@@ -36,6 +36,7 @@ router.get('/', async (req: RequestAutenticada, res, next) => {
       id: linha.id,
       produto: linha.produto,
       quantidade: Number(linha.quantidade),
+      quantidade_comprada: linha.quantidade_comprada == null ? null : Number(linha.quantidade_comprada),
       pego: Number(linha.pego) === 1,
       custo_centavos: linha.custo_centavos == null ? null : Number(linha.custo_centavos),
       versao: Number(linha.versao),
@@ -52,7 +53,7 @@ router.put('/:id', (req: RequestAutenticada, res, next) => {
   if (!loja || typeof id !== 'string' || !UUID.test(id)) {
     return res.status(400).json({ erro: 'Confira a unidade e o item.' });
   }
-  const { acao, quantidade, versao, pego, custo } = req.body ?? {};
+  const { acao, quantidade = 1, quantidadeComprada, versao, pego, custo } = req.body ?? {};
   let sql: string;
   let valores: unknown[];
   if (acao === 'adicionar') {
@@ -73,6 +74,16 @@ router.put('/:id', (req: RequestAutenticada, res, next) => {
     if (acao === 'marcar' && typeof pego === 'boolean') {
       sql = `UPDATE lista_compras_itens SET pego = ?, versao = versao + 1 ${filtro}`;
       valores = [Number(pego), loja, id, versao];
+    } else if (acao === 'registrar_compra') {
+      if (typeof quantidadeComprada !== 'number' || !Number.isFinite(quantidadeComprada)
+          || quantidadeComprada < 0.001 || quantidadeComprada > 999999
+          || Number(quantidadeComprada.toFixed(3)) !== quantidadeComprada
+          || !Number.isSafeInteger(custo) || custo <= 0 || custo > MAX_CUSTO) {
+        return res.status(400).json({ erro: 'Confira a quantidade comprada e o custo unitário.' });
+      }
+      sql = `UPDATE lista_compras_itens
+             SET quantidade_comprada = ?, custo_centavos = ?, pego = 1, versao = versao + 1 ${filtro}`;
+      valores = [quantidadeComprada, custo, loja, id, versao];
     } else if (acao === 'custo' && Number.isSafeInteger(custo) && custo > 0 && custo <= MAX_CUSTO) {
       sql = `UPDATE lista_compras_itens SET custo_centavos = ?, versao = versao + 1 ${filtro}`;
       valores = [custo, loja, id, versao];

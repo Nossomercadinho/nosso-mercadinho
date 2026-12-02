@@ -1,7 +1,7 @@
 .lista-compras { max-width: 850px; }
 .lista-compras form { display: grid; gap: .75rem; align-items: end; }
-.lista-compras-adicionar { grid-template-columns: minmax(0, 1fr) 8rem auto; }
-.lista-compras-custo { grid-template-columns: minmax(0, 1fr) auto; }
+.lista-compras-adicionar { grid-template-columns: minmax(0, 1fr) auto; }
+.lista-compras-custo { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
 .lista-compras label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
 .lista-compras input:not([type=checkbox]), .lista-compras select {
   width: 100%;
@@ -21,6 +21,8 @@
 .lista-compras-unidade { display: grid; gap: .3rem; margin-bottom: 1rem; max-width: 24rem; }
 .lista-compras-unidade select { min-height: 44px; font-size: 1rem; }
 @media (max-width: 600px) {
-  .lista-compras-adicionar { grid-template-columns: minmax(0, 1fr) 6.5rem; }
+  .lista-compras-adicionar { grid-template-columns: minmax(0, 1fr); }
+  .lista-compras-custo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lista-compras-custo button { grid-column: 1 / -1; }
   .lista-compras-adicionar button { grid-column: 1 / -1; }
 }

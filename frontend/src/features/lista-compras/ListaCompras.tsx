@@ -7,7 +7,7 @@ import './lista-compras.css';
 type Item = {
   id: string;
   produto: string;
-  quantidade: number;
+  quantidade_comprada: number | null;
   pego: boolean;
   custo_centavos: number | null;
   custo_anterior_centavos: number | null;
@@ -15,12 +15,10 @@ type Item = {
 };
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const quantidadeLocal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 
 export default function ListaCompras({ loja }: { loja: number }) {
   const [itens, setItens] = useState<Item[] | null>(null);
   const [produto, setProduto] = useState('');
-  const [quantidade, setQuantidade] = useState('1');
   const [erro, setErro] = useState('');
   const [erroConexao, setErroConexao] = useState(false);
   const [gravando, setGravando] = useState(false);
@@ -75,16 +73,14 @@ export default function ListaCompras({ loja }: { loja: number }) {
 
   async function adicionar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const texto = quantidade.trim().replace(',', '.');
-    if (!produto.trim() || !/^\d+(?:\.\d{1,3})?$/.test(texto) || Number(texto) <= 0) {
-      setErro('Informe o produto e uma quantidade válida.');
+    if (!produto.trim()) {
+      setErro('Informe o produto.');
       return;
     }
     idInclusao.current ??= crypto.randomUUID();
     setGravando(true);
-    if (await salvar(idInclusao.current, { acao: 'adicionar', produto, quantidade: Number(texto) })) {
+    if (await salvar(idInclusao.current, { acao: 'adicionar', produto })) {
       setProduto('');
-      setQuantidade('1');
       idInclusao.current = null;
     }
     setGravando(false);
@@ -97,10 +93,6 @@ export default function ListaCompras({ loja }: { loja: number }) {
         <label>Produto
           <input required maxLength={160} value={produto} disabled={gravando}
             onChange={e => { idInclusao.current = null; setProduto(e.target.value); }} placeholder="Ex. Água mineral 500 ml" />
-        </label>
-        <label>Quantidade
-          <input required inputMode="decimal" value={quantidade} disabled={gravando}
-            onChange={e => { idInclusao.current = null; setQuantidade(e.target.value); }} />
         </label>
         <button type="submit" disabled={gravando}>{gravando ? 'Adicionando…' : 'Adicionar item'}</button>
       </form>
@@ -122,10 +114,18 @@ function Linha({ item, salvar, informarErro }: {
   salvar: (id: string, dados: object) => Promise<boolean>;
   informarErro: (erro: string) => void;
 }) {
-  const [editando, setEditando] = useState<string | null>(null);
+  const [editando, setEditando] = useState<{ quantidade: string; custo: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const versaoCusto = useRef(item.versao);
   const valorSalvo = item.custo_centavos == null ? '' : (item.custo_centavos / 100).toFixed(2).replace('.', ',');
+
+  const quantidadeSalva = item.quantidade_comprada == null ? '' : String(item.quantidade_comprada).replace('.', ',');
+  const valoresSalvos = { quantidade: quantidadeSalva, custo: valorSalvo };
+
+  function editar(campo: 'quantidade' | 'custo', valor: string) {
+    if (!editando) versaoCusto.current = item.versao;
+    setEditando({ ...(editando ?? valoresSalvos), [campo]: valor });
+  }
 
   async function atualizar(dados: object, versao = item.versao) {
     setOcupado(true);
@@ -138,12 +138,18 @@ function Linha({ item, salvar, informarErro }: {
 
   async function registrarCusto(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const texto = (editando ?? valorSalvo).trim().replace(',', '.');
+    const valores = editando ?? valoresSalvos;
+    const texto = valores.custo.trim().replace(',', '.');
+    const quantidade = valores.quantidade.trim().replace(',', '.');
+    if (!/^\d{1,6}(?:\.\d{1,3})?$/.test(quantidade) || Number(quantidade) < 0.001 || Number(quantidade) > 999999) {
+      informarErro('Informe a quantidade comprada.');
+      return;
+    }
     if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(texto) || Number(texto) <= 0) {
       informarErro('Informe um custo unitário válido, como 4,59.');
       return;
     }
-    if (await atualizar({ acao: 'custo', custo: Math.round(Number(texto) * 100) }, versaoCusto.current)) {
+    if (await atualizar({ acao: 'registrar_compra', quantidadeComprada: Number(quantidade), custo: Math.round(Number(texto) * 100) }, versaoCusto.current)) {
       setEditando(null);
     }
   }
@@ -153,18 +159,19 @@ function Linha({ item, salvar, informarErro }: {
       <label className="lista-compras-check">
         <input type="checkbox" checked={item.pego} disabled={ocupado}
           onChange={e => void atualizar({ acao: 'marcar', pego: e.target.checked })} />
-        <span><strong>{item.produto}</strong><small>Qtd. {quantidadeLocal.format(item.quantidade)}</small></span>
+        <strong>{item.produto}</strong>
       </label>
       <p>Último custo unitário <strong>{item.custo_anterior_centavos == null ? 'Sem histórico' : moeda.format(item.custo_anterior_centavos / 100)}</strong></p>
       <form className="lista-compras-custo" onSubmit={registrarCusto}>
-        <label>Novo custo unitário (R$)
-          <input inputMode="decimal" value={editando ?? valorSalvo} disabled={ocupado}
-            onChange={e => {
-              if (editando == null) versaoCusto.current = item.versao;
-              setEditando(e.target.value);
-            }} />
+        <label>Quantidade comprada
+          <input inputMode="decimal" value={editando?.quantidade ?? quantidadeSalva} disabled={ocupado}
+            onChange={e => editar('quantidade', e.target.value)} />
         </label>
-        <button type="submit" disabled={ocupado || editando == null}>Salvar custo</button>
+        <label>Novo custo unitário (R$)
+          <input inputMode="decimal" value={editando?.custo ?? valorSalvo} disabled={ocupado}
+            onChange={e => editar('custo', e.target.value)} />
+        </label>
+        <button type="submit" disabled={ocupado || editando == null}>Registrar compra</button>
       </form>
       {editando != null && <button type="button" disabled={ocupado}
         onClick={() => setEditando(null)}>Cancelar edição</button>}

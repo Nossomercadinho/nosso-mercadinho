@@ -1566,11 +1566,11 @@ db.run(`
             console.log(
               'Empresa Nosso Mercadinho criada.'
             );
-            prepararMatrizInicial(this.lastID).then(resolverBanco,rejeitarBanco);
+            prepararMatrizInicial(this.lastID).then(garantirQuantidadeComprada).then(resolverBanco,rejeitarBanco);
           }
         );
       } else {
-        prepararMatrizInicial(empresa.id).then(resolverBanco,rejeitarBanco);
+        prepararMatrizInicial(empresa.id).then(garantirQuantidadeComprada).then(resolverBanco,rejeitarBanco);
       }
     }
   );
@@ -1608,6 +1608,17 @@ function prepararMatrizInicial(empresaId: number): Promise<void> {
       );
     }
   );
+  });
+}
+
+function garantirQuantidadeComprada(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    db.all('PRAGMA table_info(lista_compras_itens)', (erro, colunas: { name: string }[]) => {
+      if (erro) return reject(erro);
+      if (colunas.some(coluna => coluna.name === 'quantidade_comprada')) return resolve();
+      db.run(`ALTER TABLE lista_compras_itens ADD COLUMN quantidade_comprada NUMERIC
+        CHECK (quantidade_comprada BETWEEN 0.001 AND 999999)`, falha => falha ? reject(falha) : resolve());
+    });
   });
 }
 
