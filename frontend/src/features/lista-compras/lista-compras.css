@@ -1,0 +1,26 @@
+.lista-compras { max-width: 850px; }
+.lista-compras form { display: grid; gap: .75rem; align-items: end; }
+.lista-compras-adicionar { grid-template-columns: minmax(0, 1fr) 8rem auto; }
+.lista-compras-custo { grid-template-columns: minmax(0, 1fr) auto; }
+.lista-compras label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
+.lista-compras input:not([type=checkbox]), .lista-compras select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.lista-compras button { min-height: 44px; }
+.lista-compras-itens { padding: 0; list-style: none; display: grid; gap: .75rem; }
+.lista-compras-item { padding: 1rem; border: 1px solid #ded8d0; border-radius: .75rem; background: #fff; color: #29231e; }
+.lista-compras-item[data-pego=true] { background: #f1f8ed; border-color: #bed4b7; }
+.lista-compras-item p { margin: .65rem 0; }
+.lista-compras .lista-compras-check { display: flex; align-items: center; min-height: 44px; gap: .8rem; font-size: 1rem; }
+.lista-compras-check input { width: 24px; height: 24px; flex: none; accent-color: #287643; }
+.lista-compras-check small { display: block; font-size: .875rem; }
+.lista-compras-arquivar { margin-top: .5rem; }
+.lista-compras-unidade { display: grid; gap: .3rem; margin-bottom: 1rem; max-width: 24rem; }
+.lista-compras-unidade select { min-height: 44px; font-size: 1rem; }
+@media (max-width: 600px) {
+  .lista-compras-adicionar { grid-template-columns: minmax(0, 1fr) 6.5rem; }
+  .lista-compras-adicionar button { grid-column: 1 / -1; }
+}

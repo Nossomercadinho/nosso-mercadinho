@@ -4213,6 +4213,73 @@
           "referencedColumn": "id"
         }
       ]
+    },
+    {
+      "name": "lista_compras_itens",
+      "identityColumn": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "loja_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "produto",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "produto_chave",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "quantidade",
+          "type": "numeric",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pego",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "custo_centavos",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "arquivado_em",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "versao",
+          "type": "integer",
+          "nullable": false,
+          "default": "1"
+        }
+      ],
+      "foreignKeys": [
+        {
+          "column": "loja_id",
+          "table": "lojas",
+          "referencedColumn": "id"
+        }
+      ]
     }
   ]
 }

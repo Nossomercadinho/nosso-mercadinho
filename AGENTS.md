@@ -208,6 +208,8 @@ Fornecedores oferece `?consolidado=1` somente nos GETs da lista e do resumo. Ess
 
 `apiClient` notifica alterações concluídas entre abas sem enviar dados comerciais ou credenciais. `useDadosCompartilhados` atualiza listas ao receber notificação, ganhar foco e a cada 30 segundos com a página visível; sessões em dispositivos diferentes usam essa consulta periódica autenticada. Não substituir formulários em edição por snapshots automáticos. A tabela de custos mantém o snapshot enquanto houver valores digitados e exige revisão em caso de concorrência. Não disparar notificações para POSTs auxiliares de leitura ou de sincronização de fechamentos, evitando ciclos de atualização.
 
+**Compras → Lista de compras** usa as unidades autorizadas e o módulo `compras`. A API salva cada item com controle de versão, e a tela consulta alterações de outros aparelhos a cada 3 segundos enquanto está visível. O último custo vem de uma compra arquivada do mesmo produto e unidade ou do histórico existente quando o nome corresponde a um único produto cadastrado. Antes da publicação, aplicar a migration `20261202000100_lista_compras.sql` no destino. O custo informado na lista serve como referência de compra e fica no histórico ao arquivar o item marcado como pego.
+
 ## 7. Desenvolvimento local
 
 Usar **Node.js 22.x**, com versão compatível com o Vite do projeto (22.12 ou superior). As dependências têm lockfiles separados; a raiz não é um workspace npm.
