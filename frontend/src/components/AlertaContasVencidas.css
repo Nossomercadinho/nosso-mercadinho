@@ -1,0 +1,45 @@
+.contas-vencidas-alerta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid #fca5a5;
+  border-left: 5px solid #dc2626;
+  border-radius: 10px;
+  color: #7f1d1d;
+  background: #fff1f2;
+}
+.contas-vencidas-alerta-icone {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 50%;
+  color: #fff;
+  background: #b91c1c;
+  font-size: 19px;
+  font-weight: 800;
+}
+.contas-vencidas-alerta-texto { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.contas-vencidas-alerta-texto > strong { font-size: 15px; color: #991b1b; }
+.contas-vencidas-alerta-texto > span { font-size: 12px; color: #7f1d1d; overflow-wrap: anywhere; }
+.contas-vencidas-alerta button {
+  flex-shrink: 0;
+  min-height: 38px;
+  padding: 8px 13px;
+  border-radius: 7px;
+  border: 1px solid #b91c1c;
+  color: #fff;
+  background: #b91c1c;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.contas-vencidas-alerta button:hover { background: #991b1b; }
+.contas-vencidas-alerta button:focus-visible { outline: 3px solid #f87171; outline-offset: 2px; }
+@media (max-width: 600px) {
+  .contas-vencidas-alerta { flex-wrap: wrap; padding: 12px; gap: 10px; }
+  .contas-vencidas-alerta button { width: 100%; }
+}

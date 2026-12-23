@@ -1305,6 +1305,7 @@ export async function listarLancamentosFinanceiros(
     `
       SELECT
         fl.*,
+        (SELECT COUNT(*) FROM financeiro_anexos a WHERE a.lancamento_id = fl.id) AS total_anexos,
 
         f.razao_social
           AS fornecedor_razao_social,

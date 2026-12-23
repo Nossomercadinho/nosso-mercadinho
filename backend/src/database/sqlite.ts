@@ -1235,6 +1235,20 @@ db.run(`
   )
 `);
 
+db.run(`
+  CREATE TABLE IF NOT EXISTS financeiro_anexos (
+    lancamento_id INTEGER NOT NULL REFERENCES financeiro_lancamentos(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL CHECK (tipo IN ('BOLETO', 'NOTA_FISCAL')),
+    nome TEXT NOT NULL,
+    mime TEXT NOT NULL CHECK (mime IN ('application/pdf','image/jpeg','image/png','image/webp')),
+    tamanho INTEGER NOT NULL CHECK (tamanho BETWEEN 1 AND 3145728),
+    conteudo_base64 TEXT NOT NULL CHECK (length(conteudo_base64) <= 4194304),
+    usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    atualizado_em TEXT NOT NULL,
+    PRIMARY KEY (lancamento_id, tipo)
+  )
+`);
+
 /*
 |--------------------------------------------------------------------------
 | BAIXAS FINANCEIRAS

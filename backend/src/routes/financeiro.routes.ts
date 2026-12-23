@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import anexosFinanceirosRoutes from './financeiro-anexos.routes';
 
 import {
   permitirPerfis,
@@ -30,6 +31,8 @@ import { sincronizarFechamentosFinanceiro } from '../services/fechamento-finance
 import { lojaPermitida } from '../services/acessos.service';
 
 const router = Router();
+
+router.use('/:id/anexos', anexosFinanceirosRoutes);
 
 router.post('/sincronizar-fechamentos', permitirPerfis('ADMINISTRADOR', 'CEO', 'OPERADOR'), async (req: any, res) => {
   try {
