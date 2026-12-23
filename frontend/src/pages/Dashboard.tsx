@@ -16,6 +16,7 @@ import Estoque from './Estoque';
 import Fornecedores from './Fornecedores';
 import Compras from './Compras';
 import Financeiro from './Financeiro';
+import { AlertaContasVencidasGlobal } from '../components/AlertaContasVencidas';
 import PDV from './PDV';
 import ClientesPrazo from './ClientesPrazo';
 import Vendas from './Vendas';
@@ -139,6 +140,8 @@ export default function Dashboard({
   const perfil = String(usuario?.perfil || '').toUpperCase();
   const permissoes = usuario?.permissoes || [];
   const podeFinanceiro = permissoes.includes('financeiro');
+  const podeContas = permissoes.includes('contas');
+  const [abrirVencidas, setAbrirVencidas] = useState(false);
   const somentePdv = permissoes.length === 1 && permissoes.includes('pdv');
   const podeConsultarHistorico = permissoes.includes('caixas');
   const resumoVersion = useRef(0);
@@ -228,6 +231,7 @@ export default function Dashboard({
   ]);
 
   function navegar(page: string) {
+    setAbrirVencidas(false);
     setPaginaAtiva(page);
     window.location.hash = encodeURIComponent(page);
   }
@@ -599,7 +603,7 @@ export default function Dashboard({
       paginaAtiva ===
       'Financeiro'
     ) {
-      return <Financeiro />;
+      return <Financeiro abrirVencidas={abrirVencidas} />;
     }
 
     if (
@@ -620,7 +624,7 @@ export default function Dashboard({
       paginaAtiva ===
         'Contas / Boletos'
     ) {
-      return <Financeiro />;
+      return <Financeiro abrirVencidas={abrirVencidas} />;
     }
 
     if (
@@ -710,5 +714,18 @@ export default function Dashboard({
     );
   }
 
-  return <AppShell items={menuItems} active={paginaAtiva} navigate={navegar} logout={fazerLogout} name={usuario?.nome || 'Usuário'} role={usuario?.papelNome || nomePerfil(perfil)}><div key={paginaAtiva === 'PDV' ? 'pdv' : String(lojaAtiva?.id || 'sem-loja')}>{renderizarPagina()}</div></AppShell>;
+  const paginaFinanceira = ['Financeiro', 'Contas / Boletos', 'PDV'].includes(paginaAtiva);
+  return <AppShell items={menuItems} active={paginaAtiva} navigate={navegar} logout={fazerLogout} name={usuario?.nome || 'Usuário'} role={usuario?.papelNome || nomePerfil(perfil)}>
+    {!paginaFinanceira && (podeFinanceiro || podeContas) && <AlertaContasVencidasGlobal
+      key={`${podeFinanceiro}-${lojaAtiva?.id || 'sem-loja'}-${lojasResumoIds}`}
+      consolidado={podeFinanceiro} lojaId={lojaAtiva?.id || null}
+      escopo={podeFinanceiro ? 'Todas as unidades autorizadas' : lojaAtiva?.nome || 'Unidade ativa'}
+      abrir={() => {
+        navegar(podeContas ? 'Contas / Boletos' : 'Financeiro');
+        setAbrirVencidas(true);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }}
+    />}
+    <div key={paginaAtiva === 'PDV' ? 'pdv' : String(lojaAtiva?.id || 'sem-loja')}>{renderizarPagina()}</div>
+  </AppShell>;
 }

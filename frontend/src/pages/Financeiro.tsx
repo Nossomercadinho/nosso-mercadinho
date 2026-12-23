@@ -15,6 +15,9 @@ import type { FormEvent } from 'react';
 
 import './Financeiro.css';
 import CampoPesquisa from '../components/CampoPesquisa';
+import AlertaContasVencidas from '../components/AlertaContasVencidas';
+import AnexosConta from '../components/AnexosConta';
+import { contaVencida, dataSaoPaulo, resumirContasVencidas, statusFinanceiroVisual } from '../services/financeiroVencimentos';
 
 const API = '/api';
 
@@ -97,6 +100,7 @@ type Lancamento = {
   observacao?: string | null;
 
   valor_baixado?: number;
+  total_anexos?: number | string;
 
   data_emissao?: string | null;
   forma_pagamento?: string | null;
@@ -261,16 +265,17 @@ function fetchAutenticado(
   });
 }
 
-export default function Financeiro() {
+export default function Financeiro({ abrirVencidas = false }: { abrirVencidas?: boolean } = {}) {
   const [pagina, setPagina] = useState<'movimentacoes' | 'historico' | 'implantacao'>('movimentacoes');
   if (pagina === 'historico') return <HistoricoFaturamento voltar={() => setPagina('movimentacoes')} />;
   if (pagina === 'implantacao') return <CustosImplantacao voltar={() => setPagina('movimentacoes')} />;
-  return <MovimentacoesFinanceiras abrirHistorico={() => setPagina('historico')} abrirImplantacao={() => setPagina('implantacao')} />;
+  return <MovimentacoesFinanceiras abrirVencidas={abrirVencidas} abrirHistorico={() => setPagina('historico')} abrirImplantacao={() => setPagina('implantacao')} />;
 }
 
-function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao }: { abrirHistorico: () => void; abrirImplantacao: () => void }) {
+function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVencidas }: { abrirHistorico: () => void; abrirImplantacao: () => void; abrirVencidas: boolean }) {
   const { lojaAtiva, lojas: lojasAutorizadas, selecionarLoja } = useLoja();
   const cargaFinanceiro = useRef(0);
+  const [contaAnexos, setContaAnexos] = useState<Lancamento | null>(null);
   const idLojaAtiva = lojaAtiva ? String(lojaAtiva.id) : '';
   const usuario =
     useMemo<Usuario | null>(() => {
@@ -480,18 +485,32 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao }: { abrirH
   const [
     filtroStatus,
     setFiltroStatus,
-  ] = useState('');
+  ] = useState(abrirVencidas ? 'ATRASADO' : '');
 
   const [
     filtroTipo,
     setFiltroTipo,
-  ] = useState('');
+  ] = useState(abrirVencidas ? 'SAIDA' : '');
 
 
-  const [dataInicio, setDataInicio] = useState(() => hojeISO().slice(0, 7) + '-01');
-  const [dataFim, setDataFim] = useState(hojeISO);
+  const [dataInicio, setDataInicio] = useState(() => abrirVencidas ? '' : hojeISO().slice(0, 7) + '-01');
+  const [dataFim, setDataFim] = useState(() => abrirVencidas ? '' : hojeISO());
   const [filtroUnidade, setFiltroUnidade] = useState('');
   const periodoInvalido = Boolean(dataInicio && dataFim && dataInicio > dataFim);
+  const hojeVencimentos = dataSaoPaulo();
+  const resumoVencidas = useMemo(() => resumirContasVencidas(lancamentos, hojeVencimentos), [lancamentos, hojeVencimentos]);
+  const tabelaContas = useRef<HTMLDivElement>(null);
+
+  function mostrarContasVencidas() {
+    setBusca('');
+    setFiltroTipo('SAIDA');
+    setFiltroStatus('ATRASADO');
+    setDataInicio('');
+    setDataFim('');
+    setFiltroUnidade('');
+    tabelaContas.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
 
   function definirPeriodo(dias?: number) {
     const hoje = new Date();
@@ -527,7 +546,8 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao }: { abrirH
               lancamento.numero_documento,
               lancamento.loja_nome,
               lancamento.categoria_nome,
-              lancamento.status_visual,
+              statusFinanceiroVisual(lancamento, hojeVencimentos),
+              contaVencida(lancamento, hojeVencimentos) ? 'conta vencida' : '',
               lancamento.status,
               lancamento.usuario_nome,
               lancamento.observacao,
@@ -555,12 +575,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao }: { abrirH
             tipoVisualLancamento(lancamento) ===
               filtroTipo;
 
-          const statusAtual =
-            String(
-              lancamento.status_visual ||
-              lancamento.status ||
-              ''
-            ).toUpperCase();
+          const statusAtual = statusFinanceiroVisual(lancamento, hojeVencimentos).toUpperCase();
 
           const correspondeStatus =
             !filtroStatus ||
@@ -579,6 +594,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao }: { abrirH
       busca,
       filtroTipo,
       filtroStatus,
+      hojeVencimentos,
     ]);
 
   const resumoVisual = useMemo(() => {
@@ -2443,6 +2459,7 @@ Os totais do Financeiro serão recalculados.`
 
     return (
       <div className="financeiro-page financeiro-redesign">
+      {contaAnexos && <AnexosConta key={contaAnexos.id} id={contaAnexos.id} descricao={contaAnexos.descricao} fechar={() => setContaAnexos(null)} />}
         <div className="financeiro-header">
           <div>
             <h1>Fechamento Diário</h1>
@@ -2621,6 +2638,8 @@ Os totais do Financeiro serão recalculados.`
           </button>
         </div>
       </div>
+
+      {!carregando && <AlertaContasVencidas resumo={resumoVencidas} escopo={acessoGerencial ? 'Todas as unidades autorizadas' : lojaAtiva?.nome || 'Unidade ativa'} abrir={mostrarContasVencidas} />}
 
       {mensagem && (
         <div className="financeiro-mensagem sucesso">
@@ -4256,7 +4275,7 @@ Os totais do Financeiro serão recalculados.`
           TABELA
       ====================================================== */}
 
-      <div className="financeiro-tabela">
+      <div className="financeiro-tabela" ref={tabelaContas}>
 
         <table className="mobile-record-table">
 
@@ -4328,20 +4347,16 @@ Os totais do Financeiro serão recalculados.`
                     .fornecedor_nome_fantasia ||
                   '-';
 
-                const status =
-                  lancamento.status_visual ||
-                  lancamento.status;
+                const vencida = contaVencida(lancamento, hojeVencimentos);
+                const status = statusFinanceiroVisual(lancamento, hojeVencimentos);
+
 
                 return (
                   <tr
                     key={
                       lancamento.id
                     }
-                    className={
-                      tipoVisualLancamento(lancamento) === 'ENTRADA'
-                        ? 'financeiro-linha-entrada'
-                        : 'financeiro-linha-saida'
-                    }
+                    className={`${tipoVisualLancamento(lancamento) === 'ENTRADA' ? 'financeiro-linha-entrada' : 'financeiro-linha-saida'}${vencida ? ' financeiro-linha-vencida' : ''}`}
                   >
                     <td data-label="Vencimento">
                       <strong>
@@ -4420,13 +4435,7 @@ Os totais do Financeiro serão recalculados.`
                           status
                         ).toLowerCase()}`}
                       >
-                        {String(
-                          status
-                        )
-                          .replace(
-                            '_',
-                            ' '
-                          )}
+                        {vencida ? 'CONTA VENCIDA' : String(status).replace('_', ' ')}
                       </span>
                     </td>
 
@@ -4438,6 +4447,11 @@ Os totais do Financeiro serão recalculados.`
                     <td data-label="Ações">
                       <div className="financeiro-acoes-linha">
                         {lancamento.loja_id && Number(lancamento.loja_id) !== lojaAtiva?.id ? <button type="button" className="financeiro-btn-secundario" onClick={() => selecionarLoja(Number(lancamento.loja_id))}>Abrir unidade</button> : <>
+                        {lancamento.tipo === 'SAIDA' && acessoOperacional && !String(lancamento.descricao || '').toUpperCase().startsWith('FECHAMENTO DE CAIXA -') && (
+                          <button type="button" className="financeiro-btn-secundario" title="Anexar boleto e nota fiscal" onClick={() => setContaAnexos(lancamento)}>
+                            Anexos ({Number(lancamento.total_anexos || 0)}/2)
+                          </button>
+                        )}
                         {lancamento.status ===
                           'PENDENTE' && (
                           <button

@@ -4286,6 +4286,82 @@
           "referencedColumn": "id"
         }
       ]
+    },
+    {
+      "name": "financeiro_anexos",
+      "identityColumn": null,
+      "columns": [
+        {
+          "name": "lancamento_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tipo",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "mime",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tamanho",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "conteudo_base64",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "usuario_id",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "atualizado_em",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": [
+        "lancamento_id",
+        "tipo"
+      ],
+      "foreignKeys": [
+        {
+          "column": "lancamento_id",
+          "table": "financeiro_lancamentos",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "onUpdate": "NO ACTION",
+          "deferrable": true
+        },
+        {
+          "column": "usuario_id",
+          "table": "usuarios",
+          "referencedColumn": "id",
+          "onDelete": "SET NULL",
+          "onUpdate": "NO ACTION",
+          "deferrable": true
+        }
+      ]
     }
   ]
 }

@@ -106,6 +106,27 @@ test('API aplica papéis e isolamento de mercados durante sessões já autentica
   await request(`/financeiro/${financeiro1}`, token, 'GET', null, 403);
   await request(`/financeiro/${financeiro1}`, token, 'PATCH', { descricao: 'Tentativa' }, 403);
   await request(`/financeiro/${financeiro2}`, token, 'PATCH', { descricao: 'Conta editada', lojaId: 1 }, 403);
+  // Documentos da conta são privados e não modificam o lançamento original.
+  const anexos = `/financeiro/${financeiro2}/anexos`;
+  const originalConta = await get('SELECT * FROM financeiro_lancamentos WHERE id = ?', [financeiro2]);
+  const pdf = Buffer.from('%PDF-1.7\nDocumento fictício de teste\n%%EOF');
+  const documento = { nome: 'boleto.pdf', conteudo: pdf.toString('base64'), anterior: null };
+  await request(`/financeiro/${financeiro1}/anexos`, token, 'GET', null, 403, loja2);
+  await request(`/financeiro/${financeiro1}/anexos/BOLETO`, token, 'PUT', documento, 403, loja2);
+  assert.deepEqual((await request(anexos, token, 'GET', null, 200, loja2)).anexos, []);
+  await request(anexos + '/BOLETO', token, 'PUT', { ...documento, conteudo: Buffer.from('arquivo inválido').toString('base64') }, 400, loja2);
+  await request(anexos + '/BOLETO', token, 'PUT', documento, 200, loja2);
+  await request(anexos + '/BOLETO', token, 'PUT', documento, 409, loja2);
+  await request(anexos + '/NOTA_FISCAL', token, 'PUT', { ...documento, nome: 'nota.pdf' }, 200, loja2);
+  const docs = (await request(anexos, token, 'GET', null, 200, loja2)).anexos;
+  assert.deepEqual(docs.map(d => d.tipo), ['BOLETO', 'NOTA_FISCAL']);
+  assert.ok(docs.every(d => !('conteudo_base64' in d)));
+  const download = await fetch(base + anexos + '/BOLETO', { headers: { Authorization: `Bearer ${token}`, 'X-Loja-Id': String(loja2) } });
+  assert.equal(download.status, 200);
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), pdf);
+  await request(anexos + '/BOLETO', token, 'PUT', { ...documento, anterior: docs[0].atualizado_em, nome: 'boleto-novo.pdf' }, 200, loja2);
+  assert.equal((await request(anexos, token, 'GET', null, 200, loja2)).anexos[0].nome, 'boleto-novo.pdf');
+  assert.deepEqual(await get('SELECT * FROM financeiro_lancamentos WHERE id = ?', [financeiro2]), originalConta);
   const criado = await request('/financeiro', token, 'POST', { tipo: 'SAIDA', descricao: 'Conta do bairro', valorOriginal: 8, dataVencimento: '2026-10-16', usuarioId: adminId }, 201);
   assert.equal((await get("SELECT loja_id,usuario_criacao_id FROM financeiro_lancamentos WHERE descricao = 'Conta do bairro'")).loja_id, loja2);
   assert.equal((await get("SELECT usuario_criacao_id FROM financeiro_lancamentos WHERE descricao = 'Conta do bairro'")).usuario_criacao_id, usuario.id);
