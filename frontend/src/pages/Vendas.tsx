@@ -9,11 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 const API = "/api";
 
 function hoje() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const dia = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${dia}`;
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 }
 
 function moeda(v: unknown) {
@@ -26,7 +22,7 @@ function moeda(v: unknown) {
 function dataHora(v: string) {
   if (!v) return "-";
   const d = new Date(v.includes("T") ? v : v.replace(" ", "T") + "Z");
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleString("pt-BR");
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"medium"});
 }
 
 function fetchAuth(input: RequestInfo | URL, init: RequestInit = {}) {
@@ -44,6 +40,8 @@ type Venda = {
   lojaId: number;
   lojaNome: string;
   executorNome?: string;
+  operador?: string | null;
+  observacao?: string | null;
   usuarioNome?: string;
   status: string;
   valorTotal: number;
@@ -497,8 +495,8 @@ export default function Vendas() {
                   <tr>
                     {[
                       "Venda",
-                      "Data",
-                      "Executor",
+                      "Data e hora",
+                      "Operador / login",
                       "Pagamento",
                       "Total",
                       "Status",
@@ -530,13 +528,13 @@ export default function Vendas() {
                           }}
                         >
                           #{v.id}
-                        </button>
+                        </button>{v.observacao&&<small style={{display:"block",maxWidth:180,whiteSpace:"normal",overflowWrap:"anywhere"}}>{v.observacao}</small>}
                       </td>
-                      <td data-label="Data">
+                      <td data-label="Data e hora">
                         {dataHora(v.criadoEm)}
                       </td>
-                      <td data-label="Executor">
-                        {v.executorNome || "-"}
+                      <td data-label="Operador / login">
+                        {v.operador || v.executorNome || "-"}{v.operador && <small style={{display:"block"}}>Login: {v.usuarioNome || v.executorNome || "—"}</small>}
                       </td>
                       <td data-label="Pagamento">
                         {String(v.formasPagamento || "").replaceAll("_", " ")}
@@ -590,7 +588,7 @@ export default function Vendas() {
               </div>
 
               <p>
-                <strong>Executor:</strong> {detalhe.venda.executorNome || "-"}
+                <strong>Operador:</strong> {detalhe.venda.operador || detalhe.venda.executorNome || "-"}<br /><strong>Login:</strong> {detalhe.venda.usuarioNome || detalhe.venda.executorNome || "-"}
                 <br />
                 <strong>Status:</strong> {detalhe.venda.status}
                 {detalhe.venda.clienteNome && (
@@ -601,6 +599,7 @@ export default function Vendas() {
                 )}
               </p>
 
+              {detalhe.venda.observacao && <div style={{padding:"10px 0",overflowWrap:"anywhere"}}><strong>Observação da venda</strong><p style={{whiteSpace:"pre-wrap"}}>{detalhe.venda.observacao}</p></div>}
               {!editando ? (
                 <>
                   <h3>Itens</h3>

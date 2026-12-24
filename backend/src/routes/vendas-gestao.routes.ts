@@ -4,7 +4,7 @@ import {
   autorizarModulo,
 } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida, UsuarioAcesso } from '../services/acessos.service';
-import { FORMAS_PDV } from '../domain/pdv-operacao';
+import { FORMAS_PDV, operadorVendaAuditada } from '../domain/pdv-operacao';
 import { garantirEstruturaCaixas, transacaoCaixa } from '../services/caixas.service';
 import { normalizarFormaPagamento } from '../services/vendas.service';
 
@@ -174,6 +174,7 @@ router.get(
             v.status,
             v.valor_total AS valorTotal,
             v.observacao,
+            (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria,
             v.criado_em AS criadoEm,
             GROUP_CONCAT(DISTINCT vp.forma_pagamento) AS formasPagamento,
             COUNT(DISTINCT vi.id) AS quantidadeItens
@@ -219,7 +220,7 @@ router.get(
 
       res.json({
         sucesso: true,
-        vendas,
+        vendas: vendas.map(({operadorAuditoria,...v})=>({...v,operador:operadorVendaAuditada(operadorAuditoria)})),
         resumo: {
           quantidade: resumo.quantidade,
           total: arredondar(resumo.total),
@@ -389,6 +390,7 @@ router.get(
         `
           SELECT
             v.*,
+            (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria,
             l.nome AS lojaNome,
             u.nome AS usuarioNome,
             e.nome AS executorNome,
@@ -454,6 +456,8 @@ router.get(
         [id]
       );
 
+      venda.operador = operadorVendaAuditada(venda.operadorAuditoria);
+      delete venda.operadorAuditoria;
       res.json({ sucesso: true, venda, itens, pagamentos, correcoes });
     } catch (error: any) {
       res.status(500).json({

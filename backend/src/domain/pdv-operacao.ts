@@ -34,3 +34,10 @@ export function horarioConferenciaPendente(abertoEm: string, ultimo: { dia: stri
   const horario = [...HORARIOS_CONFERENCIA_PDV].reverse().find(h => h <= hora && h > horaAbertura);
   return horario && !(ultimo?.dia === dia && ultimo.horario >= horario) ? { dia, horario } : null;
 }
+
+// O nome selecionado no momento da venda está preservado na auditoria privada.
+export function operadorVendaAuditada(descricao: unknown) {
+  if (typeof descricao !== 'string') return null;
+  const m = descricao.match(/ Operador: (.+)\.$/s);
+  return m && m[1] !== 'login' ? m[1] : null;
+}

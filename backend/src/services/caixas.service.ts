@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz } from '../domain/pdv-operacao';
+import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz, operadorVendaAuditada } from '../domain/pdv-operacao';
 import { buscarFechamento, salvarFechamento } from './fechamento-diario.service';
 import { UsuarioAcesso, lojaPermitida, listarLojasPermitidas, obterUsuarioAcesso } from './acessos.service';
 
@@ -107,12 +107,33 @@ export async function operadoresMatriz(lojaId: number) {
   if (config) return JSON.parse(config.descricao) as string[];
   return (process.env.PDV_OPERADORES_MATRIZ || '').split('|').map(nome=>nome.trim()).filter(Boolean);
 }
-export async function configurarOperadores(usuario: UsuarioAcesso, lojaId: number, nomes: unknown) {
+async function loginCaixaMatriz(lojaId: number) {
+  const config = await get<any>("SELECT descricao FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFIG_LOGIN_PDV' AND entidade='lojas' AND entidade_id=? ORDER BY id DESC LIMIT 1",[lojaId]);
+  if (!config) return null;
+  const id=Number(JSON.parse(config.descricao).usuarioId);
+  const conta=await get<any>('SELECT id,email,ativo FROM usuarios WHERE id=?',[id]);
+  return { id, email: conta?.email || 'Conta do caixa indisponível', ativa: Number(conta?.ativo)===1 };
+}
+export async function exigirLoginCaixa(lojaId:number, usuarioId:number) {
+  const conta=await loginCaixaMatriz(lojaId);
+  if (conta && (!conta.ativa || conta.id!==usuarioId)) throw new Error('Este PDV só pode operar com o login '+conta.email+'. Use a conta do caixa.');
+}
+export async function configurarOperadores(usuario: UsuarioAcesso, lojaId: number, nomes: unknown, loginCaixa?: unknown) {
   if (!usuario.permissoes.includes('usuarios') || !usuario.permissoes.includes('pdv') || !lojaPermitida(usuario,lojaId) || !await matriz(lojaId)) throw new Error('Apenas administração autorizada pode configurar operadores da Matriz.');
   if (!Array.isArray(nomes) || nomes.length < 1 || nomes.length > 30 || nomes.some(n=>typeof n !== 'string' || !n.trim() || n.trim().length>80)) throw new Error('Informe nomes válidos de operadores.');
   const lista = [...new Set(nomes.map(n=>String(n).trim()))];
   return transacaoCaixa(async()=>{
+    let contaNova: UsuarioAcesso | null = null;
+    if (loginCaixa !== undefined) {
+      if (typeof loginCaixa !== 'string' || !loginCaixa.trim()) throw new Error('Informe o login fixo do caixa.');
+      const linha=await get<any>('SELECT id FROM usuarios WHERE LOWER(email)=? AND ativo=1',[loginCaixa.trim().toLowerCase()]);
+      contaNova=linha ? await obterUsuarioAcesso(Number(linha.id)) : null;
+      if (!contaNova || !contaNova.permissoes.includes('pdv') || !lojaPermitida(contaNova,lojaId) || contaNova.permissoes.some(p=>['usuarios','financeiro','contas'].includes(p))) throw new Error('Escolha uma conta ativa do PDV da Matriz, sem acesso administrativo ou financeiro.');
+      const atual=await loginCaixaMatriz(lojaId);
+      if (atual?.id!==contaNova.id && await get("SELECT id FROM caixas_sessoes WHERE loja_id=? AND status='ABERTO' LIMIT 1",[lojaId])) throw new Error('Encerre o caixa em andamento antes de trocar o login fixo.');
+    }
     const executor = await obterExecutorUsuario(usuario);
+    if (contaNova) await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CONFIG_LOGIN_PDV','lojas',?,?)",[executor.id,usuario.id,lojaId,JSON.stringify({usuarioId:contaNova.id})]);
     await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CONFIG_OPERADORES_PDV','lojas',?,?)", [executor.id,usuario.id,lojaId,JSON.stringify(lista)]);
     return lista;
   });
@@ -177,6 +198,7 @@ export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
   if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('PDV exclusivo da Matriz. Encerre o caixa legado sem novas vendas.');
   if (ehMatriz) {
     if (!await caixaNovoPdv(sessao.id)) throw new Error('Caixa anterior à implantação. Encerre-o sem gerar novo fechamento diário.');
+    await exigirLoginCaixa(Number(sessao.lojaId),usuario.id);
     if (diaPdv(sessao.abertoEm) !== diaPdv()) throw new Error('O caixa é de outro dia. Encerre-o antes de vender.');
     operadorValido(await operadorSessao(sessao.id));
     await exigirConferenciaEmDia(sessao.id, sessao.abertoEm);
@@ -241,7 +263,8 @@ export async function contextoCaixas(usuario: UsuarioAcesso) {
   const aberta = await obterSessaoAberta(usuario.id);
   // Keep one's own open session visible if access was removed, so it can be closed.
   const lojaMatriz = lojas.find(l=>l.matriz);
-  return { lojas, operadores: lojaMatriz ? await operadoresMatriz(lojaMatriz.id) : [], podeConfigurarOperadores: usuario.permissoes.includes('usuarios') && usuario.permissoes.includes('pdv'), sessao: aberta ? await comResumo(aberta) : null };
+  const conta=lojaMatriz ? await loginCaixaMatriz(lojaMatriz.id) : null;
+  return { lojas, loginCaixa: conta ? {email:conta.email, autorizado:conta.ativa && usuario.id===conta.id} : null, operadores: lojaMatriz ? await operadoresMatriz(lojaMatriz.id) : [], podeConfigurarOperadores: usuario.permissoes.includes('usuarios') && usuario.permissoes.includes('pdv'), sessao: aberta ? await comResumo(aberta) : null };
 }
 export async function listarSessoesCaixa(usuario: UsuarioAcesso, lojaId?: number) {
   await garantirEstruturaCaixas();
@@ -262,7 +285,11 @@ export async function detalheSessaoCaixa(usuario: UsuarioAcesso, id: number) {
   const resumo = await resumoSessao(sessao);
   const operadoresHistorico = await all<any>("SELECT descricao AS operador,usuario_sessao_id AS usuarioId,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='OPERADOR_CAIXA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
   const conferencias = await all<any>("SELECT descricao, usuario_sessao_id AS usuarioId, criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFERENCIA_PROGRAMADA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
-  return { sessao: await comResumo(sessao), resumo, operadoresHistorico, conferencias: conferencias.map(r=>({...JSON.parse(r.descricao),usuarioId:r.usuarioId,data:r.data})) };
+  const vendas = await all<any>(`SELECT v.id,v.status,v.valor_total AS total,v.criado_em AS data,v.observacao,
+    (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria
+    FROM vendas v WHERE v.caixa_sessao_id=? ORDER BY v.criado_em,v.id`, [id]);
+  return { sessao: await comResumo(sessao), resumo, operadoresHistorico, conferencias: conferencias.map(r=>({...JSON.parse(r.descricao),usuarioId:r.usuarioId,data:r.data})),
+    vendasHistorico: vendas.map(({operadorAuditoria,...v})=>({...v,operador:operadorVendaAuditada(operadorAuditoria)})) };
 }
 function moedaValida(valor: unknown, nome: string) {
   if ((typeof valor !== 'number' && typeof valor !== 'string') || String(valor).trim() === '') throw new Error(`Informe ${nome}.`);
@@ -286,6 +313,7 @@ export async function abrirCaixa(usuario: UsuarioAcesso, dados: any) {
     if (!local) throw new Error('Local de venda não disponível neste mercado.');
     const ehMatriz = await matriz(lojaId);
     if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('A abertura do PDV é exclusiva da Matriz.');
+    if (ehMatriz) await exigirLoginCaixa(lojaId,atual.id);
     const operador = ehMatriz ? operadorValido(dados.operador, await operadoresMatriz(lojaId)) : null;
     if (ehMatriz) {
       const fechamento = await buscarFechamento(diaPdv(),lojaId);

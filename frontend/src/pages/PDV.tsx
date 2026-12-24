@@ -1,7 +1,7 @@
 import { useLoja } from '../contexts/LojaContext';
 import { apiFetch } from '../services/apiClient';
 import { AberturaCaixa, FechamentoCaixa, caixaRequest } from '../components/CaixaLifecycle';
-import type { MercadoCaixa, SessaoCaixa } from '../components/CaixaLifecycle';
+import type { MercadoCaixa, SessaoCaixa, LoginCaixa } from '../components/CaixaLifecycle';
 import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 import Dialog from "../components/Dialog";
@@ -125,6 +125,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [configOperadores, setConfigOperadores] = useState(false);
   const [podeConfigurar, setPodeConfigurar] = useState(false);
   const [listaOperadores, setListaOperadores] = useState('');
+  const [loginCaixa, setLoginCaixa] = useState<LoginCaixa|null>(null);
+  const [loginConfigurado, setLoginConfigurado] = useState('');
   const [operadores, setOperadores] = useState<string[]>([]);
   const [operadorConfirmado, setOperadorConfirmado] = useState(false);
   const [operadorEscolhido, setOperadorEscolhido] = useState('');
@@ -154,6 +156,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [ean, setEan] = useState("");
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("PIX");
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
+  const [observacaoVenda, setObservacaoVenda] = useState('');
   const [clienteBusca, setClienteBusca] = useState("");
   const [clientesPrazo, setClientesPrazo] = useState<ClientePrazoPdv[]>([]);
   const [clienteSelecionado, setClienteSelecionado] =
@@ -224,7 +227,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     try {
       const dados = await caixaRequest('/contexto');
       const lojas: MercadoCaixa[] = Array.isArray(dados.lojas) ? dados.lojas : [];
-      setMercados(lojas); setOperadores(dados.operadores || []); setPodeConfigurar(Boolean(dados.podeConfigurarOperadores)); setOperadorConfirmado(false);
+      setMercados(lojas); setLoginCaixa(dados.loginCaixa || null); setOperadores(dados.operadores || []); setPodeConfigurar(Boolean(dados.podeConfigurarOperadores)); setOperadorConfirmado(false);
       aplicarSessao(dados.sessao || null, lojas);
     } catch (error) { setErro(error instanceof Error ? error.message : 'Não foi possível consultar seu caixa.'); }
     finally { setCarregando(false); setContextoCarregado(true); }
@@ -469,6 +472,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     setRecebido("");
     setPagamentosExtras([]);
     setItens([]);
+    setObservacaoVenda('');
     setEan("");
     setFormaPagamento("PIX");
     setClienteBusca("");
@@ -534,6 +538,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         body: JSON.stringify({
           lojaId,
           operador: sessao.operador,
+          observacao: observacaoVenda.trim() || undefined,
           localId: localSelecionado.id,
           itens: itens.map((item) => ({
             produtoId: item.produtoId,
@@ -564,12 +569,15 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         throw new Error(dados.erro || "Não foi possível finalizar a venda.");
       }
 
+      const dataGravada = dados.criadoEm ? new Date(String(dados.criadoEm).includes('T') ? dados.criadoEm : String(dados.criadoEm).replace(' ','T')+'Z') : null;
+      const horarioVenda = dataGravada && Number.isFinite(dataGravada.valueOf()) ? ' · '+dataGravada.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'}) : '';
       setMensagem(
         `Venda #${dados.vendaId} concluída com sucesso — ${moeda(
           numero(dados.valorTotal ?? total),
-        )}.`,
+        )}${horarioVenda}.`,
       );
       setItens([]);
+      setObservacaoVenda('');
       setPagamentosExtras([]);
       setCheckoutOpen(false);
       setRecebido("");
@@ -669,7 +677,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   async function salvarOperadores(event: FormEvent) {
     event.preventDefault(); if(salvandoOperacao)return;
     setSalvandoOperacao(true);setErroOperacao('');
-    try { const data=await caixaRequest('/operadores',{method:'PUT',body:JSON.stringify({lojaId:mercados.find(l=>l.matriz)?.id,nomes:listaOperadores.split('\n').map(n=>n.trim()).filter(Boolean)})});setOperadores(data.operadores);setConfigOperadores(false); }
+    try { const data=await caixaRequest('/operadores',{method:'PUT',body:JSON.stringify({lojaId:mercados.find(l=>l.matriz)?.id,nomes:listaOperadores.split('\n').map(n=>n.trim()).filter(Boolean),loginCaixa:loginConfigurado.trim()})});setOperadores(data.operadores);setLoginCaixa(data.loginCaixa || null);setConfigOperadores(false); }
     catch(e){setErroOperacao(e instanceof Error?e.message:'Falha ao salvar operadores.');}
     finally{setSalvandoOperacao(false);}
   }
@@ -818,7 +826,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             )}
           </div>
         )}
-<div className="pos-session-badge"><Icon name="shield" size={16} /><span>Atendimento por <strong>{sessao?.operador || sessao?.usuarioNome}</strong><br />Caixa #{sessao?.id} · {sessao?.lojaNome}</span></div>
+<label className="pos-sale-note">Observação da venda <span>opcional</span><textarea rows={2} maxLength={1000} value={observacaoVenda} onChange={e=>setObservacaoVenda(e.target.value)} placeholder="Ex.: cliente procurou um produto que não temos" /></label>
+<div className="pos-session-badge"><Icon name="shield" size={16} /><span>Atendimento por <strong>{sessao?.operador || sessao?.usuarioNome}</strong><br />Caixa #{sessao?.id} · {sessao?.lojaNome}{sessao?.abertoEm && <><br />Aberto em {new Date(sessao.abertoEm).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'})}</>}</span></div>
         {erro && mobile && (
           <div className="pos-alert" role="alert">
             {erro}
@@ -856,7 +865,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             <small>{sessao ? `${sessao.lojaNome} · ${sessao.localNome}` : 'Nosso Mercadinho · Abertura de caixa'}</small>
           </div>
         </div>
-        <div className="pos-topbar-actions">{!sessao && <a className="pos-session-close" href="/Nosso-Mercadinho-PDV.url" download>Baixar atalho do PDV</a>}{podeConfigurar && mercados.some(l=>l.matriz) && (!sessao || sessao.legado) && !itens.length && <button type="button" className="pos-session-close" onClick={()=>{setListaOperadores(operadores.join("\n"));setErroOperacao("");setConfigOperadores(true);}}>Configurar operadores</button>}
+        <div className="pos-topbar-actions">{!sessao && <a className="pos-session-close" href="/Nosso-Mercadinho-PDV.url" download>Baixar atalho do PDV</a>}{podeConfigurar && mercados.some(l=>l.matriz) && (!sessao || sessao.legado) && !itens.length && <button type="button" className="pos-session-close" onClick={()=>{setListaOperadores(operadores.join("\n"));setLoginConfigurado(loginCaixa?.email || '');setErroOperacao("");setConfigOperadores(true);}}>Configurar operadores</button>}
           {sessao?.matriz && operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente && <><button type="button" className="pos-session-close" disabled={itens.length>0||finalizando} onClick={()=>{setOperadorEscolhido('');setOperadorConfirmado(false);setErroOperacao('');}}>Trocar operador</button>{[['SUPRIMENTO','Suprimento'],['SANGRIA','Sangria'],['TROCA','Troca de dinheiro'],['DESPESA','Despesa']].map(([tipo,label])=><button key={tipo} type="button" className="pos-session-close" disabled={finalizando||itens.length>0} onClick={()=>{setMovimento(tipo);setMovValor('');setMovMotivo('');setErroOperacao('');}}>{label}</button>)}</>}
           {sessao && <button type="button" className="pos-session-close"  disabled={finalizando || itens.length > 0 || Boolean(sessao.matriz && !operadorConfirmado)} title={itens.length ? 'Conclua ou limpe a venda antes de fechar o caixa' : 'Conferir e encerrar o expediente'} onClick={() => setFecharAberto(true)}><Icon name="calendar" size={16} />Fechar caixa</button>}
           <span className={sessao ? "pos-status ready" : "pos-status"}>
@@ -879,7 +888,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           </button>
         </div>
       </header>
-      {!contextoCarregado ? <div className="pos-session-loading">Carregando seus mercados e seu expediente...</div> : !sessao ? <><AberturaCaixa lojaInicialId={mercados.find(l=>l.matriz)?.id || lojaAtiva?.id} lojas={mercados} operadores={operadores} onOpened={session => { selecionarLoja(session.lojaId); aplicarSessao(session); setOperadorConfirmado(true); setUltimoFechamento(null); }} onHistory={podeConsultarHistorico ? verHistorico : undefined} ultimoFechamento={ultimoFechamento} />{erro && <div className="pos-alert" role="alert">{erro}<button type="button" onClick={() => void carregarLocais()}>Tentar novamente</button></div>}</> : sessao.matriz && sessao.conferenciaPendente && !sessao.caixaAnterior && !sessao.legado && !finalizando ? <div className="cash-opening-layout"><div className="cash-opening-intro"><h1>Confirmação obrigatória das {sessao.conferenciaPendente.horario}</h1><p>Confirme ou troque o operador. A venda em andamento fica preservada. Não é necessário contar o dinheiro novamente.</p></div><form className="cash-opening-form" onSubmit={confirmarConferencia}><h2>Quem está no caixa?</h2><p>Login: {sessao.usuarioNome}</p><label>Quem estará operando?<select required value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido || salvandoOperacao}>Confirmar e continuar</button></form></div> : sessao.matriz && !operadorConfirmado ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>Quem estará operando?</h2><p>Login: {sessao.usuarioNome} · Caixa #{sessao.id}</p><label>Operador<select value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao && <p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido||salvandoOperacao} onClick={()=>void confirmarOperador()}>Confirmar operador</button></div></div> : sessao.matriz && (sessao.caixaAnterior || sessao.legado) ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>{sessao.legado?'Caixa anterior à implantação':'Caixa de dia anterior'}</h2><p>Encerre o expediente de {sessao.diaOperacional} antes de abrir o caixa de hoje.{sessao.legado?' O fechamento diário antigo será preservado.':''}</p><button className="cash-open-submit" onClick={()=>setFecharAberto(true)}>Conferir e fechar caixa anterior</button></div></div> : <>
+      {!contextoCarregado ? <div className="pos-session-loading">Carregando seus mercados e seu expediente...</div> : !sessao ? <><AberturaCaixa loginCaixa={loginCaixa} lojaInicialId={mercados.find(l=>l.matriz)?.id || lojaAtiva?.id} lojas={mercados} operadores={operadores} onOpened={session => { selecionarLoja(session.lojaId); aplicarSessao(session); setOperadorConfirmado(true); setUltimoFechamento(null); }} onHistory={podeConsultarHistorico ? verHistorico : undefined} ultimoFechamento={ultimoFechamento} />{erro && <div className="pos-alert" role="alert">{erro}<button type="button" onClick={() => void carregarLocais()}>Tentar novamente</button></div>}</> : sessao.matriz && sessao.conferenciaPendente && !sessao.caixaAnterior && !sessao.legado && !finalizando ? <div className="cash-opening-layout"><div className="cash-opening-intro"><h1>Confirmação obrigatória das {sessao.conferenciaPendente.horario}</h1><p>Confirme ou troque o operador. A venda em andamento fica preservada. Não é necessário contar o dinheiro novamente.</p></div><form className="cash-opening-form" onSubmit={confirmarConferencia}><h2>Quem está no caixa?</h2><p>Login: {sessao.usuarioNome}</p><label>Quem estará operando?<select required value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido || salvandoOperacao}>Confirmar e continuar</button></form></div> : sessao.matriz && !operadorConfirmado ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>Quem estará operando?</h2><p>Login: {sessao.usuarioNome} · Caixa #{sessao.id}</p><label>Operador<select value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao && <p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido||salvandoOperacao} onClick={()=>void confirmarOperador()}>Confirmar operador</button></div></div> : sessao.matriz && (sessao.caixaAnterior || sessao.legado) ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>{sessao.legado?'Caixa anterior à implantação':'Caixa de dia anterior'}</h2><p>Encerre o expediente de {sessao.diaOperacional} antes de abrir o caixa de hoje.{sessao.legado?' O fechamento diário antigo será preservado.':''}</p><button className="cash-open-submit" onClick={()=>setFecharAberto(true)}>Conferir e fechar caixa anterior</button></div></div> : <>
       <div className="pos-body">
         <section className="pos-operation" aria-label="Venda em andamento">
           <div className="pos-operation-heading">
@@ -1127,7 +1136,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         </>
       )}
       </>}
-      <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
+      <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
       <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title="Cadastro rápido · Matriz" close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}><p>EAN: {rapido?.ean}</p><label>Produto<input required maxLength={200} value={rapidoNome} readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
       {sessao && <FechamentoCaixa open={fecharAberto} session={sessao} close={() => setFecharAberto(false)} onClosed={closed => { setFecharAberto(false); setUltimoFechamento(closed); setOperadorConfirmado(false); setOperadorEscolhido(''); limparVenda(); aplicarSessao(null); }} />}
