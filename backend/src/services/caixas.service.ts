@@ -144,12 +144,13 @@ export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
   const local = await get<any>(`SELECT le.id FROM locais_estoque le JOIN lojas l ON l.id = le.loja_id
     WHERE le.id = ? AND le.loja_id = ? AND le.ativo = 1 AND le.permite_venda = 1 AND l.ativo = 1`, [sessao.localId, sessao.lojaId]);
   if (!local) throw new Error('O mercado ou local deste caixa está desativado para vendas.');
-  if (await matriz(Number(sessao.lojaId))) {
+  const ehMatriz = await matriz(Number(sessao.lojaId));
+  if (ehMatriz) {
     if (!await caixaNovoPdv(sessao.id)) throw new Error('Caixa anterior à implantação. Encerre-o sem gerar novo fechamento diário.');
     if (diaPdv(sessao.abertoEm) !== diaPdv()) throw new Error('O caixa é de outro dia. Encerre-o antes de vender.');
     operadorValido(await operadorSessao(sessao.id));
   }
-  return sessao;
+  return { ...sessao, matriz: ehMatriz };
 }
 
 export type ResumoCaixa = {

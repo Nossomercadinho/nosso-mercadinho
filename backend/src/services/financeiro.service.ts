@@ -2113,9 +2113,10 @@ export async function obterResumoFinanceiro(
   // artificiais. Se o dia já foi lançado pelo fechamento do Financeiro,
   // o recebimento acima é a fonte e não deve ser contado novamente.
   const fechamentos = await executarGet<any>(`
-    SELECT COALESCE(SUM(CASE WHEN f.observacao LIKE '[PDV-AUTOMATICO]%' THEN f.total_informado - f.a_prazo ELSE f.total_informado END), 0) AS total
+    SELECT COALESCE(SUM(f.total_informado), 0) AS total
     FROM fechamentos_diarios f
     WHERE f.data_referencia BETWEEN ? AND ?
+      AND COALESCE(f.observacao, '') NOT LIKE '[PDV-AUTOMATICO]%'
       AND ${escopoLojaSql('f.loja_id')}
       ${filtros.lojaId ? 'AND f.loja_id = ?' : ''}
       AND NOT EXISTS (

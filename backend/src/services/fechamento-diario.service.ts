@@ -204,7 +204,7 @@ export async function salvarFechamento(dados: any) {
       if (sessoes.some(s=>diaPdv(s.abertoEm)===dados.dataReferencia)) throw new ErroValidacaoFechamento('PDV aberto nesta data. O fechamento será registrado automaticamente no encerramento.');
     }
     const fechamento = await gravarFechamento(dados, atual);
-    const historicoMensal = await registrarFaturamentoMensal(fechamento, atual, dados.usuarioId);
+    const historicoMensal = dados.origemPdv ? null : await registrarFaturamentoMensal(fechamento, atual, dados.usuarioId);
     return { ...fechamento, historicoMensal };
   });
 }
@@ -244,6 +244,8 @@ export async function sincronizarFaturamentoMensal(ano: number, usuarioId: numbe
          JOIN lojas l ON l.id = f.loja_id AND l.ativo = 1
          JOIN fechamentos_diarios final ON final.loja_id = f.loja_id AND final.data_referencia = ?
          WHERE f.data_referencia BETWEEN ? AND ? AND ${escopoLojaSql('f.loja_id')}
+           AND COALESCE(f.observacao, '') NOT LIKE '[PDV-AUTOMATICO]%'
+           AND COALESCE(final.observacao, '') NOT LIKE '[PDV-AUTOMATICO]%'
            AND NOT EXISTS (SELECT 1 FROM faturamento_mensal m WHERE m.loja_id = f.loja_id AND m.ano = ? AND m.mes = ?)
          GROUP BY f.loja_id
          HAVING SUM(ROUND(f.total_informado * 100)) BETWEEN 0 AND 999999999999
@@ -270,13 +272,13 @@ async function registrarFaturamentoMensal(
   }
   const fechamentoFinal = dataReferencia === ultimoDiaUtil;
   if (!fechamentoFinal && !await get(
-    'SELECT id FROM fechamentos_diarios WHERE loja_id = ? AND data_referencia = ?',
+    `SELECT id FROM fechamentos_diarios WHERE loja_id = ? AND data_referencia = ? AND COALESCE(observacao, '') NOT LIKE '[PDV-AUTOMATICO]%'`,
     [lojaId, ultimoDiaUtil],
   )) return null;
 
   const totais = await all<{ total: number | string }>(
     `SELECT total_informado AS total FROM fechamentos_diarios
-     WHERE loja_id = ? AND data_referencia BETWEEN ? AND ?`,
+     WHERE loja_id = ? AND data_referencia BETWEEN ? AND ? AND COALESCE(observacao, '') NOT LIKE '[PDV-AUTOMATICO]%'`,
     [lojaId, `${competencia}-01`, ultimoDia],
   );
   const centavos = totais.reduce((soma, { total }) => soma + Math.round(Number(total) * 100), 0);
@@ -349,8 +351,10 @@ async function gravarFechamento(dados: any, atual: Awaited<ReturnType<typeof bus
         (fechamento_id, usuario_id, motivo, dados_depois)
       VALUES (?, ?, ?, ?)
     `, [r.lastID, dados.usuarioId || null, 'LANÇAMENTO INICIAL', JSON.stringify(criado)]);
-    const integrado = await integrarFechamentoFinanceiro(criado, dados.usuarioId);
-    if (integrado.estado === 'conflito') throw new ErroValidacaoFechamento('Já existe um fechamento no Financeiro para esta data com outro valor. Confira o lançamento antes de alterar.');
+    if (!dados.origemPdv) {
+      const integrado = await integrarFechamentoFinanceiro(criado, dados.usuarioId);
+      if (integrado.estado === 'conflito') throw new ErroValidacaoFechamento('Já existe um fechamento no Financeiro para esta data com outro valor. Confira o lançamento antes de alterar.');
+    }
     return criado;
   }
 
@@ -376,8 +380,10 @@ async function gravarFechamento(dados: any, atual: Awaited<ReturnType<typeof bus
     dados.motivoAlteracao || 'ALTERAÇÃO MANUAL',
     JSON.stringify(atual), JSON.stringify(depois)
   ]);
-  const integrado = await integrarFechamentoFinanceiro(depois, dados.usuarioId);
-  if (integrado.estado === 'conflito') throw new ErroValidacaoFechamento('Já existe um fechamento no Financeiro para esta data com outro valor. Confira o lançamento antes de alterar.');
+  if (!dados.origemPdv) {
+    const integrado = await integrarFechamentoFinanceiro(depois, dados.usuarioId);
+    if (integrado.estado === 'conflito') throw new ErroValidacaoFechamento('Já existe um fechamento no Financeiro para esta data com outro valor. Confira o lançamento antes de alterar.');
+  }
   return depois;
 }
 

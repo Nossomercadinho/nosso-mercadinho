@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { consultarNomeProdutoExterno } from '../services/consulta-ean.service';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
 import { buscarProdutoPdv, cadastrarPrecoPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida } from '../services/acessos.service';
@@ -40,6 +41,17 @@ router.get('/pdv/produto/:ean', autorizarModulo('pdv'), async (req: RequestAuten
     const { lojaId, localId } = await destinoPdv(req);
     res.json({ sucesso: true, produto: await buscarProdutoPdv(String(req.params.ean || ''), lojaId, localId) });
   } catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.get('/pdv/consulta-ean/:ean', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try {
+    const { sessao, lojaId, localId } = await destinoPdv(req);
+    const ean = String(req.params.ean || '');
+    if (!sessao.matriz || !/^\d{1,20}$/.test(ean)) throw new Error('Consulta disponível para o caixa da Matriz.');
+    const produto = await buscarProdutoPdv(ean, lojaId, localId);
+    if (produto.id) return res.json({ sucesso: true, nome: produto.nome, origem: 'catalogo' });
+    const nome = await consultarNomeProdutoExterno(ean);
+    res.json({ sucesso: true, nome, origem: nome ? 'Open Food Facts' : null });
+  } catch(e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
 });
 router.post('/pdv/cadastro-rapido', autorizarModulo('pdv'), async (req: RequestAutenticada,res) => {
   try {

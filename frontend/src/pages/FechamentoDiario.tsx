@@ -271,12 +271,12 @@ export default function FechamentoDiario() {
 
           <button className="module-save" type="button" onClick={salvar} disabled={salvando || carregandoData || automatico}
             style={{width:'100%',marginTop:16,padding:11}}>
-            {automatico ? 'Integrado automaticamente' : salvando ? 'Salvando...' : carregandoData ? 'Carregando...' : jaExiste ? 'Salvar alteração' : 'Salvar fechamento'}
+            {automatico ? 'Registrado pelo PDV' : salvando ? 'Salvando...' : carregandoData ? 'Carregando...' : jaExiste ? 'Salvar alteração' : 'Salvar fechamento'}
           </button>
 
           <small style={{display:'block',marginTop:10,color:'#737373'}}>
             {modoCaixa && 'O caixa final não é somado integralmente. As retiradas recompõem o dinheiro das vendas. Informe nas maquininhas os totais dos recebimentos, sem repetir valores. '}
-            {automatico ? 'O faturamento do PDV é integrado ao Financeiro sem somar vendas a prazo como recebidas; as divergências ficam no Histórico de caixas.' : 'O faturamento salvo gera automaticamente uma entrada recebida no Financeiro e compõe as Entradas do mês na Visão Geral. Este lançamento não importa valores da aba Vendas e não altera o Valor do Caixa.'}
+            {automatico ? 'Registro operacional do PDV: não gera lançamento no Financeiro nem altera o histórico mensal financeiro. As divergências ficam no Histórico de caixas.' : 'O faturamento salvo gera automaticamente uma entrada recebida no Financeiro e compõe as Entradas do mês na Visão Geral. Este lançamento não importa valores da aba Vendas e não altera o Valor do Caixa.'}
           </small>
         </section>
 

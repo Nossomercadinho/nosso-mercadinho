@@ -144,7 +144,7 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal((await request('/produtos',loja2)).produtos.find(p=>p.id===product.id).estoque,9);
     assert.equal((await request('/nfe',1)).notas.length,0);assert.equal((await request('/nfe',loja2)).notas[0].status,'EFETIVADA');
   });
-  await t.test('PDV Matriz no PostgreSQL: cadastro local, operador, cartão e fechamento integrado',async()=>{
+  await t.test('PDV Matriz no PostgreSQL: cadastro local, operador, cartão e fechamento sem lançamento financeiro',async()=>{
     await request('/caixas/operadores',1,'PUT',{lojaId:1,nomes:['Operador PG']});
     const opened=(await request('/caixas/abrir',1,'POST',{lojaId:1,localId:1,saldoInicial:50,operador:'Operador PG'},201)).sessao;
     const antes=(await request('/vendas/pdv/produto/7899871230001',1)).produto;
@@ -157,7 +157,9 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal(closed.resumo.valorEsperado,42);
     assert.equal(closed.fechamentoDiario.totalInformado,12);
     assert.equal((await db.query('SELECT preco_venda FROM produtos_lojas WHERE produto_id=$1 AND loja_id=$2',[vinculo.id,loja2])).rows[0].preco_venda,10);
-    assert.equal((await db.query('SELECT valor_original FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rows[0].valor_original,12);
+    assert.equal((await db.query('SELECT id FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rowCount,0);
+    await request('/financeiro/sincronizar-fechamentos',1,'POST',{lojaId:1});
+    assert.equal((await db.query('SELECT id FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rowCount,0);
   });
 
 });

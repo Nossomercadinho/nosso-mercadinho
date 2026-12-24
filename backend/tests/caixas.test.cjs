@@ -173,6 +173,10 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request(`/api/caixas/${session.id}/operador`, cashier.token, 'POST', {operador:'Operador Dois'});
     await request('/api/vendas', cashier.token,'POST',sale(1,'PIX'),400);
     await request(`/api/caixas/${session.id}/operador`, cashier.token, 'POST', {operador:'Operador Um'});
+    const consulta = await request('/api/vendas/pdv/consulta-ean/123',cashier.token);
+    assert.equal(consulta.nome,null);
+    const known = await request('/api/vendas/pdv/consulta-ean/7890000000099',cashier.token);
+    assert.equal(known.origem,'catalogo');
     const cadastro=await request('/api/vendas/pdv/cadastro-rapido',cashier.token,'POST',{ean:'7890000000099',precoVenda:8,operador:'Operador Um'});
     assert.equal(cadastro.produto.precoVenda,8);
     assert.equal((await get('SELECT preco_venda FROM produtos_lojas WHERE produto_id=? AND loja_id=?',[exclusive,store2])).preco_venda,7);
@@ -198,11 +202,12 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const snapshot = JSON.parse((await get('SELECT resumo_json FROM caixas_sessoes WHERE id = ?', [session.id])).resumo_json);
     assert.deepEqual(snapshot, history.resumo);
   });
-  await t.test('cartões separados, pagamento misto e crediário sem duplicar fechamento nem recebimento', async () => {
+  await t.test('cartões separados, pagamento misto e crediário sem lançamento no financeiro', async () => {
     const financeiroRole = await run('INSERT INTO papeis_acesso (nome,permissoes,sistema,acesso_todas_lojas) VALUES (?,?,0,0)', ['Financeiro Teste',JSON.stringify(['financeiro','contas'])]);
     const financeiro = await makeUser('financeiro',financeiroRole,[1]);
     await request('/api/caixas/contexto',financeiro.token,'GET',undefined,403);
     await request('/api/caixas/abrir',financeiro.token,'POST',{lojaId:1,localId:1,saldoInicial:20,operador:'Operador Um'},403);
+    const financeiroAntes = (await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes;
     const nova = (await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:5,operador:'Operador Um'},201)).sessao;
     await request('/api/vendas',cashier.token,'POST',sale(1,'CARTAO_CREDITO'),400);
     await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'DEBITO_LARANJA',valor:4},{forma:'CREDITO_AMARELA',valor:6}]},201);
@@ -213,11 +218,11 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const fd=novoFechamento.fechamentoDiario;
     assert.equal(fd.totalInformado,50); assert.equal(fd.aPrazo,10); assert.equal(fd.debito,4); assert.equal(fd.credito,6);
     const doc='FECHAMENTO-DIARIO-'+fd.id;
-    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,1);
-    assert.equal((await get('SELECT valor_original FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).valor_original,40);
-    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_baixas fb JOIN financeiro_lancamentos fl ON fl.id=fb.lancamento_id WHERE fl.numero_documento=?',[doc])).total,1);
+    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
+    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_baixas fb JOIN financeiro_lancamentos fl ON fl.id=fb.lancamento_id WHERE fl.numero_documento=?',[doc])).total,0);
     await request('/api/financeiro/sincronizar-fechamentos',admin,'POST',{lojaId:1});
-    assert.equal((await get('SELECT valor_original FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).valor_original,40);
+    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
+    assert.equal((await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes, financeiroAntes);
     await request('/api/fechamento-diario',admin,'PUT',{lojaId:1,dataReferencia:fd.dataReferencia,dinheiro:99,motivoAlteracao:'Tentativa de sobrescrever PDV'},400);
   });
   await t.test('venda e fechamento concorrentes não deixam venda registrada depois do saldo final', async () => {

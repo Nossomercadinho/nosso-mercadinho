@@ -133,6 +133,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [movMotivo, setMovMotivo] = useState('');
   const [rapido, setRapido] = useState<ProdutoPdv | null>(null);
   const [rapidoNome, setRapidoNome] = useState('');
+  const [consultaEan, setConsultaEan] = useState<'buscando'|'encontrado'|'manual'|''>('');
   const [rapidoVenda, setRapidoVenda] = useState('');
   const [rapidoCusto, setRapidoCusto] = useState('');
   const [salvandoOperacao, setSalvandoOperacao] = useState(false);
@@ -651,6 +652,25 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     catch(e) { setErroOperacao(e instanceof Error ? e.message : 'Não foi possível registrar.'); }
     finally { setSalvandoOperacao(false); }
   }
+  useEffect(() => {
+    if (!rapido || rapido.id) { setConsultaEan(''); return; }
+    let ativo = true;
+    const controller = new AbortController();
+    setConsultaEan('buscando');
+    const consultar = async () => {
+      try {
+        const r = await fetchAutenticado(`${API}/vendas/pdv/consulta-ean/${encodeURIComponent(rapido.ean)}`, {signal: controller.signal});
+        const data = await r.json();
+        if (!ativo) return;
+        if (r.ok && data.sucesso && typeof data.nome === 'string' && data.nome.trim()) {
+          setRapidoNome(atual => atual.trim() ? atual : data.nome);
+          setConsultaEan(data.origem === 'Open Food Facts' ? 'encontrado' : '');
+        } else setConsultaEan('manual');
+      } catch { if (ativo) setConsultaEan('manual'); }
+    };
+    void consultar();
+    return () => { ativo = false; controller.abort(); };
+  }, [rapido]);
   async function salvarRapido(event: FormEvent) {
     event.preventDefault(); if (!rapido || !sessao || salvandoOperacao) return;
     setSalvandoOperacao(true); setErroOperacao('');
@@ -1074,7 +1094,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento)} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
-      <Dialog open={Boolean(rapido)} title="Cadastro rápido · Matriz" close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}><p>EAN: {rapido?.ean}</p><label>Produto<input required value={rapidoNome} readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label><label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
+      <Dialog open={Boolean(rapido)} title="Cadastro rápido · Matriz" close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}><p>EAN: {rapido?.ean}</p><label>Produto<input required maxLength={200} value={rapidoNome} readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
       {sessao && <FechamentoCaixa open={fecharAberto} session={sessao} close={() => setFecharAberto(false)} onClosed={closed => { setFecharAberto(false); setUltimoFechamento(closed); setOperadorConfirmado(false); setOperadorEscolhido(''); limparVenda(); aplicarSessao(null); }} />}
     </div>
   );
