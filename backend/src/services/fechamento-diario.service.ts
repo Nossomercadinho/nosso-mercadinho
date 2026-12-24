@@ -200,7 +200,7 @@ export async function salvarFechamento(dados: any) {
     if (!dados.origemPdv) {
       const sessoes = await all<any>(`SELECT cs.aberto_em AS abertoEm FROM caixas_sessoes cs
         WHERE cs.loja_id=? AND cs.status='ABERTO' AND EXISTS (SELECT 1 FROM auditoria_operacoes a
-        WHERE a.modulo='PDV' AND a.acao='OPERADOR_CAIXA' AND a.entidade='caixas_sessoes' AND a.entidade_id=cs.id)`, [dados.lojaId]);
+        WHERE a.modulo='PDV' AND a.acao='ABERTURA_PDV_MATRIZ' AND a.entidade='caixas_sessoes' AND a.entidade_id=cs.id)`, [dados.lojaId]);
       if (sessoes.some(s=>diaPdv(s.abertoEm)===dados.dataReferencia)) throw new ErroValidacaoFechamento('PDV aberto nesta data. O fechamento será registrado automaticamente no encerramento.');
     }
     const fechamento = await gravarFechamento(dados, atual);

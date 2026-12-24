@@ -8,7 +8,7 @@ export type MercadoCaixa = { id: number; nome: string; matriz?: boolean; locais:
 export type SessaoCaixa = {
   id: number; lojaId: number; lojaNome: string; localId: number; localNome: string;
   usuarioId: number; usuarioNome: string; abertoEm: string; fechadoEm?: string;
-  status: string; operador?: string | null; matriz?: boolean; caixaAnterior?: boolean; diaOperacional?: string; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number;
+  status: string; operador?: string | null; matriz?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number;
 };
 type ResumoCaixa = { quantidadeVendas: number; totalVendas: number; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[] };
 const moeda = (value: unknown) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -92,7 +92,7 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
     <p className="dialog-description">{session.lojaNome} · {session.localNome}<br />Login: {session.usuarioNome}{session.operador && <> · Operador: {session.operador}</>}</p>
     {loading && <p className="dialog-description">Conferindo as vendas deste expediente...</p>}
     {resumo && <>{!session.matriz && <><div className="cash-closing-summary"><div><small>Fundo inicial</small><strong>{moeda(session.saldoInicial)}</strong></div><div><small>Vendas em dinheiro</small><strong>{moeda(resumo.dinheiro)}</strong></div><div><small>Dinheiro esperado</small><strong>{moeda(resumo.valorEsperado)}</strong></div><div><small>{resumo.quantidadeVendas} venda(s) no expediente</small><strong>{moeda(resumo.totalVendas)}</strong></div></div><p className="cash-closing-help">Conte somente o dinheiro físico, incluindo o fundo de troco. Pix e cartões ficam registrados no histórico, separados do dinheiro.</p></>}
-      {session.matriz && <p className="cash-closing-help">Conferência às cegas: informe os valores reais antes de visualizar o esperado. O fechamento diário será gerado automaticamente pelas vendas.</p>}
+      {session.matriz && <p className="cash-closing-help">Conferência às cegas: informe os valores reais antes de visualizar o esperado. {session.legado ? 'Caixa anterior à implantação: o fechamento diário existente será preservado.' : 'O fechamento diário será gerado automaticamente pelas vendas.'}</p>}
       <label>Dinheiro contado no caixa<input type="number" min="0" step="0.01" inputMode="decimal" required value={contado} onChange={event => setContado(event.target.value)} placeholder="0,00" /></label>
       {!session.matriz && contado !== '' && <div className={`cash-difference ${Math.abs(Number(contado) - resumo.valorEsperado) < .005 ? 'balanced' : ''}`}><span>Diferença da conferência</span><strong>{moeda(Number(contado) - resumo.valorEsperado)}</strong></div>}
       {session.matriz && resumo.porForma.filter(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento)).map(f=><label key={f.formaPagamento}>{f.formaPagamento.replaceAll('_',' ')} conferido<input type="number" required min="0" step="0.01" inputMode="decimal" value={conferidos[f.formaPagamento] ?? ''} onChange={event=>setConferidos(v=>({...v,[f.formaPagamento]:event.target.value}))} /></label>)}

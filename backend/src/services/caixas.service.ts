@@ -117,6 +117,9 @@ export async function configurarOperadores(usuario: UsuarioAcesso, lojaId: numbe
     return lista;
   });
 }
+async function caixaNovoPdv(id: number) {
+  return Boolean(await get("SELECT id FROM auditoria_operacoes WHERE modulo='PDV' AND acao='ABERTURA_PDV_MATRIZ' AND entidade='caixas_sessoes' AND entidade_id=? LIMIT 1",[id]));
+}
 export async function operadorSessao(id: number) {
   const r = await get<any>("SELECT descricao FROM auditoria_operacoes WHERE modulo = 'PDV' AND acao = 'OPERADOR_CAIXA' AND entidade = 'caixas_sessoes' AND entidade_id = ? ORDER BY id DESC LIMIT 1", [id]);
   return r?.descricao || null;
@@ -142,6 +145,7 @@ export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
     WHERE le.id = ? AND le.loja_id = ? AND le.ativo = 1 AND le.permite_venda = 1 AND l.ativo = 1`, [sessao.localId, sessao.lojaId]);
   if (!local) throw new Error('O mercado ou local deste caixa está desativado para vendas.');
   if (await matriz(Number(sessao.lojaId))) {
+    if (!await caixaNovoPdv(sessao.id)) throw new Error('Caixa anterior à implantação. Encerre-o sem gerar novo fechamento diário.');
     if (diaPdv(sessao.abertoEm) !== diaPdv()) throw new Error('O caixa é de outro dia. Encerre-o antes de vender.');
     operadorValido(await operadorSessao(sessao.id));
   }
@@ -174,7 +178,7 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 }
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
-  return { ...sessao, operador: await operadorSessao(sessao.id), matriz: await matriz(Number(sessao.lojaId)), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
+  return { ...sessao, operador: await operadorSessao(sessao.id), matriz: await matriz(Number(sessao.lojaId)), legado: await matriz(Number(sessao.lojaId)) && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -250,10 +254,20 @@ export async function abrirCaixa(usuario: UsuarioAcesso, dados: any) {
       const fechamento = await buscarFechamento(diaPdv(),lojaId);
       if (fechamento && !String(fechamento.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV)) throw new Error('Já existe fechamento manual de hoje. Inicie o PDV em data sem fechamento manual ou concilie com a administração.');
     }
-    if (ehMatriz && await get("SELECT id FROM caixas_sessoes WHERE loja_id = ? AND local_id = ? AND status = 'ABERTO'", [lojaId, localId])) throw new Error('Já existe um caixa aberto neste local. Encerre-o no acesso responsável.');
+    if (ehMatriz) {
+      const abertos = await all<any>(`${selecao} WHERE cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO'`,[lojaId,localId]);
+      for (const ca of abertos) {
+        // Legacy drawers with no sales and a prior daily closing do not represent an active register.
+        // Leave them untouched; require the original user to review and close in history.
+        if (await caixaNovoPdv(ca.id) || diaPdv(ca.abertoEm)===diaPdv() || (await resumoSessao(ca)).quantidadeVendas>0 || !await buscarFechamento(diaPdv(ca.abertoEm),lojaId)) throw new Error('Já existe um caixa aberto neste local que exige conferência. Encerre-o no acesso responsável.');
+      }
+    }
     const inserido = await run(`INSERT INTO caixas_sessoes (loja_id,local_id,usuario_id,loja_nome,local_nome,usuario_nome,saldo_inicial,observacao_abertura)
       VALUES (?,?,?,?,?,?,?,?)`, [lojaId, localId, atual.id, local.lojaNome, local.localNome, atual.nome, saldoInicial, observacao(dados.observacao)]);
-    if (operador) await auditarCaixa(atual, inserido.lastID, 'OPERADOR_CAIXA', operador);
+    if (operador) {
+      await auditarCaixa(atual, inserido.lastID, 'ABERTURA_PDV_MATRIZ', operador);
+      await auditarCaixa(atual, inserido.lastID, 'OPERADOR_CAIXA', operador);
+    }
     return comResumo(await get<any>(`${selecao} WHERE cs.id = ?`, [inserido.lastID]));
   });
 }
@@ -281,7 +295,7 @@ async function fechamentoAutomatico(sessao: any, usuario: UsuarioAcesso) {
   const sessoes = await all<any>(`${selecao} WHERE cs.loja_id = ? AND cs.status = 'FECHADO' AND cs.aberto_em >= ? AND cs.aberto_em < ?`, [sessao.lojaId,dataReferencia,limite.toISOString()]);
   const formas = new Map<string, number>();
   for (const item of sessoes.filter(s => diaPdv(s.abertoEm) === dataReferencia)) {
-    if (!await operadorSessao(item.id)) continue;
+    if (!await caixaNovoPdv(item.id)) continue;
     const r = await resumoSessao(item);
     for (const f of r.porForma) formas.set(f.formaPagamento, (formas.get(f.formaPagamento) || 0) + centavosPdv(f.total));
   }
@@ -318,7 +332,7 @@ export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any
       [usuario.id, usuario.nome, valorContado, resumo.valorEsperado, diferenca, resumo.quantidadeVendas, resumo.totalVendas,
         JSON.stringify(resumo), observacao(dados.observacao), id]);
     const fechado = await get<any>(`${selecao} WHERE cs.id = ?`, [id]);
-    const fechamentoDiario = ehMatriz ? await fechamentoAutomatico(fechado, usuario) : null;
+    const fechamentoDiario = ehMatriz && await caixaNovoPdv(id) ? await fechamentoAutomatico(fechado, usuario) : null;
     return { sessao: await comResumo(fechado), resumo, fechamentoDiario };
   });
 }

@@ -8,6 +8,7 @@ A frente de caixa utiliza a rota existente `/pdv`. O atalho Windows disponível 
 - Na tela inicial, selecionar **Configurar operadores** e inserir os nomes autorizados, um por linha. A lista fica na auditoria privada do banco (ou pode ser inicializada com a variável privada de backend `PDV_OPERADORES_MATRIZ`, separada por `|`). Não colocar nomes ou credenciais no repositório público.
 - Manter o acesso financeiro sem os módulos PDV e Histórico de caixas. As permissões e lojas são conferidas no servidor.
 - Selecionar Matriz e seu local de venda. Confirmar operador e dinheiro físico inicial (zero é válido). Se houver fechamento manual da data ou caixa anterior aberto, regularizar antes de iniciar.
+- Caixas antigos sem vendas e com fechamento diário já existente permanecem intactos; não bloqueiam um novo acesso de outro operador. Se o próprio login tem caixa legado aberto, confirme o operador, confira o saldo e encerre o expediente legado sem gerar outro fechamento diário.
 - Testar primeiro em base de homologação. Não criar vendas fictícias em produção.
 
 ## Regras implementadas

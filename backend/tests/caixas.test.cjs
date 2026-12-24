@@ -249,4 +249,19 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.deepEqual((await request('/api/caixas', owner.token)).sessoes, []);
     await request(`/api/caixas/${opened.id}`, owner.token, 'GET', undefined, 404);
   });
+  await t.test('caixa legado sem vendas e com fechamento manual não duplica histórico nem impede novo login', async()=>{
+    const legado=await makeUser('legado',role,[1]);
+    const id=await run("INSERT INTO caixas_sessoes(loja_id,local_id,usuario_id,loja_nome,local_nome,usuario_nome,saldo_inicial,aberto_em) VALUES (1,1,?,'Matriz','Área de Venda','Legado',0,'2026-01-05T12:00:00.000Z')",[legado.id]);
+    await request('/api/fechamento-diario',admin,'PUT',{lojaId:1,dataReferencia:'2026-01-05',dinheiro:60});
+    const ctx=await request('/api/caixas/contexto',legado.token);
+    assert.equal(ctx.sessao.legado,true);
+    const novo=(await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Um'},201)).sessao;
+    await request(`/api/caixas/${id}/operador`,legado.token,'POST',{operador:'Operador Um'});
+    await request('/api/vendas',legado.token,'POST',sale(1,'PIX'),400);
+    const closed=await request(`/api/caixas/${id}/fechar`,legado.token,'POST',{valorContado:0,operador:'Operador Um'});
+    assert.equal(closed.fechamentoDiario,null);
+    assert.equal((await get("SELECT total_informado FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia='2026-01-05'")).total_informado,60);
+    await request(`/api/caixas/${novo.id}/fechar`,cashier.token,'POST',{valorContado:0,operador:'Operador Um'});
+  });
+
 });
