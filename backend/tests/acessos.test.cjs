@@ -61,10 +61,22 @@ test('papéis, mercados, desativação imediata e proteção de administradores'
   const local = await run('INSERT INTO locais_estoque (loja_id,nome,tipo,permite_venda) VALUES (?,?,?,1)', [secondStore, 'Venda Bairro', 'VENDA']);
   await acessos.salvarUsuario({ ativo: true }, adminId, user.id);
   const atualizado = await acessos.obterUsuarioAcesso(user.id);
+  delete process.env.PDV_PERMITIR_FILIAIS;
+  const adminAtual = await acessos.obterUsuarioAcesso(adminId);
+  assert.deepEqual((await caixas.contextoCaixas(adminAtual)).lojas.map(l=>l.id),[1]);
+  assert.deepEqual((await caixas.contextoCaixas(atualizado)).lojas,[]);
+  await assert.rejects(caixas.abrirCaixa(adminAtual,{lojaId:secondStore,localId:local,saldoInicial:0}),/exclusiva da Matriz/);
+  await assert.rejects(caixas.abrirCaixa(atualizado,{lojaId:secondStore,localId:local,saldoInicial:0}),/exclusiva da Matriz/);
+  const vendas = require(path.join(root,'src/services/vendas.service.ts'));
+  assert.ok((await vendas.listarLocaisPdv([1,secondStore])).every(l=>Number(l.loja_id)===1));
+  process.env.PDV_PERMITIR_FILIAIS='1';
   const sessao = await caixas.abrirCaixa(atualizado, { lojaId: secondStore, localId: local, saldoInicial: 0 });
   await assert.rejects(acessos.salvarUsuario({ ativo: false, senha: 'uma-outra-senha' }, adminId, user.id), /caixa aberto/);
   await assert.rejects(acessos.salvarPapel({ nome: papel.nome, permissoes: ['vendas'] }, adminId, papel.id), /caixa aberto/);
+  delete process.env.PDV_PERMITIR_FILIAIS;
+  await assert.rejects(caixas.exigirSessaoAberta(atualizado),/exclusivo da Matriz/);
   await caixas.fecharCaixa(atualizado, sessao.id, { valorContado: 0 });
+  process.env.PDV_PERMITIR_FILIAIS='1';
   const concorrentes = await Promise.allSettled([
     acessos.salvarUsuario({ ativo: false, senha: 'senha-atualizada' }, adminId, user.id),
     caixas.abrirCaixa(atualizado, { lojaId: secondStore, localId: local, saldoInicial: 0 }),

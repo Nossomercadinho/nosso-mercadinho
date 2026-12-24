@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente } from '../domain/pdv-operacao';
+import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz } from '../domain/pdv-operacao';
 import { buscarFechamento, salvarFechamento } from './fechamento-diario.service';
 import { UsuarioAcesso, lojaPermitida, listarLojasPermitidas, obterUsuarioAcesso } from './acessos.service';
 
@@ -168,12 +168,13 @@ export async function selecionarOperadorCaixa(usuario: UsuarioAcesso, id: number
 }
 export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
   const sessao = await obterSessaoAberta(usuario.id);
-  if (!sessao) throw new Error('Abra o caixa e escolha o mercado antes de iniciar uma venda.');
+  if (!sessao) throw new Error('Abra o caixa da Matriz antes de iniciar uma venda.');
   if (!lojaPermitida(usuario, Number(sessao.lojaId))) throw new Error('Você não tem mais acesso ao mercado deste caixa. Solicite à administração o encerramento do acesso.');
   const local = await get<any>(`SELECT le.id FROM locais_estoque le JOIN lojas l ON l.id = le.loja_id
     WHERE le.id = ? AND le.loja_id = ? AND le.ativo = 1 AND le.permite_venda = 1 AND l.ativo = 1`, [sessao.localId, sessao.lojaId]);
   if (!local) throw new Error('O mercado ou local deste caixa está desativado para vendas.');
   const ehMatriz = await matriz(Number(sessao.lojaId));
+  if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('PDV exclusivo da Matriz. Encerre o caixa legado sem novas vendas.');
   if (ehMatriz) {
     if (!await caixaNovoPdv(sessao.id)) throw new Error('Caixa anterior à implantação. Encerre-o sem gerar novo fechamento diário.');
     if (diaPdv(sessao.abertoEm) !== diaPdv()) throw new Error('O caixa é de outro dia. Encerre-o antes de vender.');
@@ -232,8 +233,10 @@ export async function contextoCaixas(usuario: UsuarioAcesso) {
   const lojasPermitidas = await listarLojasPermitidas(usuario);
   const lojas = [];
   for (const loja of lojasPermitidas) {
+    const ehMatriz = await matriz(loja.id);
+    if (pdvExclusivoMatriz() && !ehMatriz) continue;
     const locais = await all<any>(`SELECT id,nome FROM locais_estoque WHERE loja_id = ? AND ativo = 1 AND permite_venda = 1 ORDER BY nome COLLATE NOCASE`, [loja.id]);
-    if (locais.length) lojas.push({ id: loja.id, nome: loja.nome, matriz: await matriz(loja.id), locais });
+    if (locais.length) lojas.push({ id: loja.id, nome: loja.nome, matriz: ehMatriz, locais });
   }
   const aberta = await obterSessaoAberta(usuario.id);
   // Keep one's own open session visible if access was removed, so it can be closed.
@@ -282,6 +285,7 @@ export async function abrirCaixa(usuario: UsuarioAcesso, dados: any) {
       WHERE le.id = ? AND le.loja_id = ? AND le.ativo = 1 AND le.permite_venda = 1 AND l.ativo = 1`, [localId, lojaId]);
     if (!local) throw new Error('Local de venda não disponível neste mercado.');
     const ehMatriz = await matriz(lojaId);
+    if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('A abertura do PDV é exclusiva da Matriz.');
     const operador = ehMatriz ? operadorValido(dados.operador, await operadoresMatriz(lojaId)) : null;
     if (ehMatriz) {
       const fechamento = await buscarFechamento(diaPdv(),lojaId);

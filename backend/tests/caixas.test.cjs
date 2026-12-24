@@ -21,7 +21,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   let logs = '', db;
   const child = spawn(process.execPath, ['-r', require.resolve('ts-node/register/transpile-only'), path.join(root, 'src/app.ts')], {
     cwd: temp, windowsHide: true,
-    env: { ...process.env, DB_CLIENT: "sqlite", DATABASE_URL: "", PORT: String(port), JWT_SECRET: randomBytes(32).toString('hex'), TS_NODE_PROJECT: path.join(root, 'tsconfig.json') },
+    env: { ...process.env, PDV_PERMITIR_FILIAIS:'1', DB_CLIENT: "sqlite", DATABASE_URL: "", PORT: String(port), JWT_SECRET: randomBytes(32).toString('hex'), TS_NODE_PROJECT: path.join(root, 'tsconfig.json') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', d => { logs += d; });

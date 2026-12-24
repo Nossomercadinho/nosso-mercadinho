@@ -70,7 +70,7 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
   });
   const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const p=server.address().port;server.close(()=>resolve(p));});});
   temp=fs.mkdtempSync(path.join(os.tmpdir(),'mercadinho-pg-test-'));
-  child=spawn(process.execPath,[path.join(root,'dist/app.js')],{cwd:temp,windowsHide:true,env:{...process.env,DB_CLIENT:'postgres',DATABASE_URL:target.toString(),PG_SSL:'disable',NODE_ENV:'test',JWT_SECRET:randomBytes(32).toString('hex'),PORT:String(port)},stdio:['ignore','pipe','pipe']});
+  child=spawn(process.execPath,[path.join(root,'dist/app.js')],{cwd:temp,windowsHide:true,env:{...process.env,PDV_PERMITIR_FILIAIS:'1',DB_CLIENT:'postgres',DATABASE_URL:target.toString(),PG_SSL:'disable',NODE_ENV:'test',JWT_SECRET:randomBytes(32).toString('hex'),PORT:String(port)},stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',v=>{logs+=v;});child.stderr.on('data',v=>{logs+=v;});
   const base=`http://127.0.0.1:${port}/api`;
   for(let i=0;i<150;i++){try{if((await fetch(base)).ok)break;}catch{}assert.equal(child.exitCode,null,logs);await new Promise(r=>setTimeout(r,100));}

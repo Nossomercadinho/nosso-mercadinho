@@ -21,6 +21,9 @@ export function somarFormas(formas: { formaPagamento: string; total: number }[])
   return Object.fromEntries(Object.entries(valores).map(([k,v]) => [k,v / 100])) as typeof valores;
 }
 
+// Produção: frente de caixa exclusiva da Matriz. O opt-in explícito mantém
+// testes de compatibilidade de instalações multiloja anteriores.
+export const pdvExclusivoMatriz = () => process.env.PDV_PERMITIR_FILIAIS !== '1';
 export const HORARIOS_CONFERENCIA_PDV = ['09:00', '13:00', '14:00', '18:00', '19:00'];
 const relogioPdv = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 export function horarioConferenciaPendente(abertoEm: string, ultimo: { dia: string; horario: string } | null, agora = new Date()) {

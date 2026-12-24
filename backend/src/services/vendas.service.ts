@@ -1,4 +1,4 @@
-import { FORMAS_PDV, diaPdv, operadorValido } from '../domain/pdv-operacao';
+import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao, exigirConferenciaEmDia } from './caixas.service';
 import { garantirVinculosCadastros, exigirCadastroNaLoja, vincularCadastroNaLoja } from './cadastros-lojas.service';
@@ -410,6 +410,7 @@ export async function listarLocaisPdv(lojaIds: number[]) {
       WHERE le.ativo = 1
         AND l.ativo = 1
         AND le.permite_venda = 1
+        ${pdvExclusivoMatriz() ? "AND l.tipo = 'MATRIZ'" : ""}
         AND l.id IN (${lojaIds.map(() => '?').join(',')})
       ORDER BY l.nome COLLATE NOCASE, le.nome COLLATE NOCASE
     `, lojaIds
@@ -458,6 +459,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
 
   return transacaoCaixa(async () => {
     const matriz = local.tipo_loja === 'MATRIZ';
+    if (pdvExclusivoMatriz() && !matriz) throw new Error('PDV exclusivo da Matriz.');
     const sessao = await get<any>(`SELECT id, aberto_em AS abertoEm FROM caixas_sessoes WHERE id = ? AND usuario_id = ?
       AND loja_id = ? AND local_id = ? AND status = 'ABERTO'`,
       [dados.caixaSessaoId, dados.usuarioId, dados.lojaId, dados.localId]);
