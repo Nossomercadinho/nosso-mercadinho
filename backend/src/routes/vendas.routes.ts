@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
-import { buscarProdutoPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
+import { buscarProdutoPdv, cadastrarPrecoPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida } from '../services/acessos.service';
 import { exigirSessaoAberta, obterExecutorUsuario } from '../services/caixas.service';
 
@@ -41,12 +41,20 @@ router.get('/pdv/produto/:ean', autorizarModulo('pdv'), async (req: RequestAuten
     res.json({ sucesso: true, produto: await buscarProdutoPdv(String(req.params.ean || ''), lojaId, localId) });
   } catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
 });
+router.post('/pdv/cadastro-rapido', autorizarModulo('pdv'), async (req: RequestAutenticada,res) => {
+  try {
+    const { acesso,sessao,lojaId,localId } = await destinoPdv(req);
+    const executor = await obterExecutorUsuario(acesso);
+    res.json({ sucesso: true, produto: await cadastrarPrecoPdv(lojaId,localId,req.body,acesso.id,executor.id,sessao.id,req.body?.operador) });
+  } catch(e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
 router.post('/', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try {
     const { acesso, sessao, lojaId, localId } = await destinoPdv(req);
     const executor = await obterExecutorUsuario(acesso);
     const resultado = await criarVenda({
       lojaId, localId, executorId: executor.id, usuarioId: acesso.id, caixaSessaoId: sessao.id,
+      operador: req.body?.operador,
       itens: Array.isArray(req.body?.itens) ? req.body.itens : [],
       pagamentos: Array.isArray(req.body?.pagamentos) ? req.body.pagamentos : [],
       observacao: req.body?.observacao,

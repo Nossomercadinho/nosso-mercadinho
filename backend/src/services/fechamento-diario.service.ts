@@ -1,3 +1,4 @@
+import { ORIGEM_FECHAMENTO_PDV, diaPdv } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { integrarFechamentoFinanceiro } from './fechamento-financeiro.service';
 import { transacaoCaixa } from './caixas.service';
@@ -193,6 +194,15 @@ export async function salvarFechamento(dados: any) {
   await garantirEstruturaFechamento();
   return transacaoCaixa(async () => {
     const atual = await buscarFechamento(dados.dataReferencia, dados.lojaId);
+    if (!dados.origemPdv && (String(atual?.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV) || String(dados.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV))) {
+      throw new ErroValidacaoFechamento('Fechamento automático do PDV: consulte o histórico de caixas. Não altere manualmente.');
+    }
+    if (!dados.origemPdv) {
+      const sessoes = await all<any>(`SELECT cs.aberto_em AS abertoEm FROM caixas_sessoes cs
+        WHERE cs.loja_id=? AND cs.status='ABERTO' AND EXISTS (SELECT 1 FROM auditoria_operacoes a
+        WHERE a.modulo='PDV' AND a.acao='OPERADOR_CAIXA' AND a.entidade='caixas_sessoes' AND a.entidade_id=cs.id)`, [dados.lojaId]);
+      if (sessoes.some(s=>diaPdv(s.abertoEm)===dados.dataReferencia)) throw new ErroValidacaoFechamento('PDV aberto nesta data. O fechamento será registrado automaticamente no encerramento.');
+    }
     const fechamento = await gravarFechamento(dados, atual);
     const historicoMensal = await registrarFaturamentoMensal(fechamento, atual, dados.usuarioId);
     return { ...fechamento, historicoMensal };

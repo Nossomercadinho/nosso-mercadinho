@@ -1,3 +1,4 @@
+import { ORIGEM_FECHAMENTO_PDV } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { transacaoCaixa } from './caixas.service';
 import { escopoLojaSql } from './escopo-lojas.service';
@@ -24,14 +25,14 @@ export function exigirEdicaoNaOrigem(lancamento: any) {
 export async function integrarFechamentoFinanceiro(fechamento: any, usuarioId?: number | null) {
   return transacaoCaixa(async () => {
     const atual = await get(`SELECT id, loja_id AS lojaId, data_referencia AS dataReferencia,
-      total_informado AS totalInformado, usuario_id AS usuarioId, observacao
+      total_informado AS totalInformado, a_prazo AS aPrazo, usuario_id AS usuarioId, observacao
       FROM fechamentos_diarios WHERE id = ? AND loja_id = ? AND ${escopoLojaSql('loja_id')}`,
       [fechamento.id, fechamento.lojaId]);
     if (!atual) throw new Error('Fechamento não encontrado nesta unidade.');
     fechamento = atual;
     const loja = await get('SELECT id, empresa_id, nome, tipo FROM lojas WHERE id = ?', [fechamento.lojaId]);
     if (!loja) throw new Error('Unidade do fechamento não encontrada.');
-    const total = Math.round(Number(fechamento.totalInformado) * 100) / 100;
+    const total = Math.round((Number(fechamento.totalInformado) - (String(fechamento.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV) ? Number(fechamento.aPrazo || 0) : 0)) * 100) / 100;
     if (!Number.isFinite(total)) throw new Error('Total do fechamento inválido.');
     const documento = `FECHAMENTO-DIARIO-${fechamento.id}`;
     const vinculado = await get('SELECT * FROM financeiro_lancamentos WHERE numero_documento = ? AND loja_id = ?', [documento, loja.id]);

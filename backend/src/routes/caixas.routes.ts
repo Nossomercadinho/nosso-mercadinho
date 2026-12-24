@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso } from '../services/acessos.service';
-import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa } from '../services/caixas.service';
+import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores } from '../services/caixas.service';
 
 const router = Router();
 router.use(autorizarModulo('pdv', 'caixas'));
@@ -14,6 +14,10 @@ router.get('/contexto', async (req: RequestAutenticada, res) => {
   try { res.json({ sucesso: true, ...await contextoCaixas(await usuario(req)) }); }
   catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
 });
+router.put('/operadores', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try { res.json({ sucesso:true, operadores: await configurarOperadores(await usuario(req),Number(req.body?.lojaId),req.body?.nomes) });}
+  catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
+});
 router.get('/', async (req: RequestAutenticada, res) => {
   try {
     const lojaId = req.query.lojaId ? Number(req.query.lojaId) : undefined;
@@ -23,6 +27,14 @@ router.get('/', async (req: RequestAutenticada, res) => {
 });
 router.post('/abrir', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try { res.status(201).json({ sucesso: true, sessao: await abrirCaixa(await usuario(req), req.body || {}) }); }
+  catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.post('/:id/operador', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try { res.json({ sucesso: true, sessao: await selecionarOperadorCaixa(await usuario(req), Number(req.params.id), req.body?.operador) }); }
+  catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.post('/:id/movimentar', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try { res.json({ sucesso: true, ...await movimentarCaixa(await usuario(req), Number(req.params.id), req.body || {}) }); }
   catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
 });
 router.post('/:id/fechar', async (req: RequestAutenticada, res) => {

@@ -1,5 +1,6 @@
+import { FORMAS_PDV, diaPdv, operadorValido } from '../domain/pdv-operacao';
 import db from '../database/database';
-import { garantirEstruturaCaixas, transacaoCaixa } from './caixas.service';
+import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao } from './caixas.service';
 import { garantirVinculosCadastros, exigirCadastroNaLoja, vincularCadastroNaLoja } from './cadastros-lojas.service';
 import { garantirPrecosCatalogoLoja } from './catalogo-lojas.service';
 
@@ -26,6 +27,7 @@ type CriarVendaPayload = {
   executorId: number;
   usuarioId: number;
   caixaSessaoId: number;
+  operador?: string;
   itens: ItemVendaEntrada[];
   pagamentos: PagamentoVendaEntrada[];
   observacao?: string;
@@ -231,6 +233,7 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
   await garantirPrecosCatalogoLoja();
 
   const ehEan = /^\d+$/.test(busca);
+  const matriz = (await get<any>('SELECT tipo FROM lojas WHERE id=?', [lojaId]))?.tipo === 'MATRIZ';
 
   const produto = await get<any>(
     `
@@ -240,7 +243,7 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
         p.nome,
         p.marca,
         p.foto,
-        CASE WHEN pl.precos_personalizados = 1 OR pl.preco_venda <> 0 THEN pl.preco_venda ELSE COALESCE(p.preco_venda,0) END AS preco_venda,
+        CASE WHEN pl.ativo = 1 THEN ${matriz ? 'COALESCE(pl.preco_venda,0)' : 'CASE WHEN pl.precos_personalizados = 1 OR pl.preco_venda <> 0 THEN pl.preco_venda ELSE COALESCE(p.preco_venda,0) END'} ELSE 0 END AS preco_venda,
         p.unidade_medida,
         COALESCE((
           SELECT SUM(es.quantidade)
@@ -249,7 +252,7 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
             AND es.local_id = ?
         ), 0) AS quantidade
       FROM produtos p
-      INNER JOIN produtos_lojas pl
+      ${matriz ? 'LEFT JOIN' : 'INNER JOIN'} produtos_lojas pl
         ON pl.produto_id = p.id
        AND pl.loja_id = ?
        AND pl.ativo = 1
@@ -282,6 +285,7 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
   );
 
   if (!produto) {
+    if (matriz && ehEan) return { id: 0, ean: busca, nome: '', precoVenda: 0, quantidadeDisponivel: 0 };
     throw new Error('Produto não pertence à lista desta unidade.');
   }
 
@@ -307,6 +311,7 @@ export async function pesquisarProdutosPdv(
   if (busca.length < 2) return [];
   await garantirPrecosCatalogoLoja();
 
+  const matriz = (await get<any>('SELECT tipo FROM lojas WHERE id=?', [lojaId]))?.tipo === 'MATRIZ';
   const max = Math.max(1, Math.min(Number(limite) || 20, 50));
 
   const produtos = await all<any>(
@@ -317,7 +322,7 @@ export async function pesquisarProdutosPdv(
         p.nome,
         p.marca,
         p.foto,
-        CASE WHEN pl.precos_personalizados = 1 OR pl.preco_venda <> 0 THEN pl.preco_venda ELSE COALESCE(p.preco_venda,0) END AS preco_venda,
+        CASE WHEN pl.ativo = 1 THEN ${matriz ? 'COALESCE(pl.preco_venda,0)' : 'CASE WHEN pl.precos_personalizados = 1 OR pl.preco_venda <> 0 THEN pl.preco_venda ELSE COALESCE(p.preco_venda,0) END'} ELSE 0 END AS preco_venda,
         p.unidade_medida,
         COALESCE((
           SELECT SUM(es.quantidade)
@@ -326,7 +331,7 @@ export async function pesquisarProdutosPdv(
             AND es.local_id = ?
         ), 0) AS quantidade
       FROM produtos p
-      INNER JOIN produtos_lojas pl
+      ${matriz ? 'LEFT JOIN' : 'INNER JOIN'} produtos_lojas pl
         ON pl.produto_id = p.id
        AND pl.loja_id = ?
        AND pl.ativo = 1
@@ -362,6 +367,31 @@ export async function pesquisarProdutosPdv(
     unidadeMedida: produto.unidade_medida || null,
     quantidadeDisponivel: numero(produto.quantidade),
   }));
+}
+
+export async function cadastrarPrecoPdv(lojaId: number, localId: number, dados: any, usuarioId: number, executorId: number, caixaSessaoId: number, operador: string) {
+  await garantirPrecosCatalogoLoja();
+  const ean = String(dados.ean || '').trim(), nome = String(dados.nome || '').trim();
+  const venda = Number(dados.precoVenda), custo = dados.precoCusto === '' || dados.precoCusto == null ? null : Number(dados.precoCusto);
+  if (!/^\d{1,20}$/.test(ean) || !Number.isFinite(venda) || venda <= 0 || venda > 999999999.99 ||
+      (custo !== null && (!Number.isFinite(custo) || custo < 0 || custo > 999999999.99))) throw new Error('Informe EAN, preço de venda positivo e custo válido, se informado.');
+  return transacaoCaixa(async () => {
+    const caixa = await get<any>("SELECT cs.aberto_em AS abertoEm, l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO'", [caixaSessaoId, usuarioId, lojaId, localId]);
+    if (caixa?.tipo !== 'MATRIZ' || diaPdv(caixa.abertoEm) !== diaPdv() || operadorValido(await operadorSessao(caixaSessaoId)) !== operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
+    let produto = await get<any>('SELECT id,nome,ativo FROM produtos WHERE ean=?', [ean]);
+    if (produto && Number(produto.ativo) !== 1) throw new Error('Produto desativado. Solicite revisão administrativa.');
+    if (!produto) {
+      if (!nome || nome.length > 200) throw new Error('Informe o nome do novo produto.');
+      const novo = await run('INSERT INTO produtos (ean,nome,unidade_medida,preco_custo,preco_venda) VALUES (?,?,?,0,0)', [ean,nome,'UN']);
+      produto = { id: novo.lastID, nome };
+    }
+    const vinculo = await get<any>('SELECT preco_venda,ativo FROM produtos_lojas WHERE produto_id=? AND loja_id=?', [produto.id,lojaId]);
+    if (vinculo && Number(vinculo.preco_venda) > 0) throw new Error('Já existe preço nesta unidade. Alterações ou reativação devem ser feitas pela administração.');
+    await run(`INSERT INTO produtos_lojas (produto_id,loja_id,preco_venda,preco_custo,precos_personalizados,ativo)
+      VALUES (?,?,?,?,1,1) ON CONFLICT(produto_id,loja_id) DO UPDATE SET preco_venda=excluded.preco_venda,preco_custo=COALESCE(excluded.preco_custo,produtos_lojas.preco_custo),precos_personalizados=1,ativo=1,atualizado_em=CURRENT_TIMESTAMP`, [produto.id,lojaId,arredondar(venda),custo === null ? null : arredondar(custo)]);
+    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_RAPIDO','produtos',?,?)", [executorId,usuarioId,produto.id,JSON.stringify({ lojaId, caixaSessaoId, operador, precoVenda: arredondar(venda),precoCusto:custo })]);
+    return buscarProdutoPdv(ean, lojaId, localId);
+  });
 }
 
 export async function listarLocaisPdv(lojaIds: number[]) {
@@ -401,7 +431,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
 
   const local = await get<any>(
     `
-      SELECT le.id, le.loja_id, le.permite_venda
+      SELECT le.id, le.loja_id, le.permite_venda, l.tipo AS tipo_loja
       FROM locais_estoque le
       INNER JOIN lojas l ON l.id = le.loja_id
       WHERE le.id = ?
@@ -426,10 +456,12 @@ export async function criarVenda(dados: CriarVendaPayload) {
   }
 
   return transacaoCaixa(async () => {
-    const sessao = await get<any>(`SELECT id FROM caixas_sessoes WHERE id = ? AND usuario_id = ?
+    const matriz = local.tipo_loja === 'MATRIZ';
+    const sessao = await get<any>(`SELECT id, aberto_em AS abertoEm FROM caixas_sessoes WHERE id = ? AND usuario_id = ?
       AND loja_id = ? AND local_id = ? AND status = 'ABERTO'`,
       [dados.caixaSessaoId, dados.usuarioId, dados.lojaId, dados.localId]);
     if (!sessao) throw new Error('O caixa foi encerrado ou não pertence ao operador desta venda.');
+    if (matriz && (diaPdv(sessao.abertoEm) !== diaPdv() || operadorValido(await operadorSessao(dados.caixaSessaoId)) !== dados.operador)) throw new Error('Confirme o operador atual e a data do caixa.');
     const itensPreparados: any[] = [];
     let total = 0;
 
@@ -440,7 +472,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
             p.id,
             p.ean,
             p.nome,
-            CASE WHEN pl.precos_personalizados = 1 OR pl.preco_venda <> 0 THEN pl.preco_venda ELSE COALESCE(p.preco_venda,0) END AS preco_venda,
+            ${matriz ? 'COALESCE(pl.preco_venda,0)' : 'CASE WHEN pl.precos_personalizados = 1 OR pl.preco_venda <> 0 THEN pl.preco_venda ELSE COALESCE(p.preco_venda,0) END'} AS preco_venda,
             COALESCE((
               SELECT SUM(es.quantidade)
               FROM estoque_saldos es
@@ -454,7 +486,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
                 AND es.local_id = ?
               ORDER BY es.id DESC
               LIMIT 1
-            ), p.preco_custo, 0) AS custo_medio
+            ), pl.preco_custo, ${matriz ? '0' : 'p.preco_custo, 0'}) AS custo_medio
           FROM produtos p
           INNER JOIN produtos_lojas pl
             ON pl.produto_id = p.id
@@ -472,7 +504,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
       const saldo = numero(produto.saldo);
 
       const preco = numero(produto.preco_venda);
-      if (preco < 0) throw new Error(`Preço inválido para ${produto.nome}.`);
+      if (preco <= 0) throw new Error(`Preço inválido para ${produto.nome}.`);
 
       const subtotal = arredondar(preco * quantidade);
       total = arredondar(total + subtotal);
@@ -498,10 +530,11 @@ export async function criarVenda(dados: CriarVendaPayload) {
       valor: arredondar(numero(p.valor)),
     }));
 
-    if (pagamentos.some((p) => !['DINHEIRO', 'PIX', 'DEBITO', 'CREDITO', 'A_PRAZO'].includes(p.forma) || p.valor <= 0)) {
+    if (pagamentos.some((p) => !FORMAS_PDV.includes(p.forma) || p.valor <= 0)) {
       throw new Error('Pagamento inválido.');
     }
 
+    if (matriz && pagamentos.some(p => ['DEBITO','CREDITO'].includes(p.forma))) throw new Error('Selecione a maquininha laranja ou amarela.');
     const totalPagamentos = arredondar(
       pagamentos.reduce((soma, p) => soma + p.valor, 0)
     );
@@ -534,7 +567,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
       clienteId = await obterOuCadastrarClientePrazo(dados.cliente, dados.lojaId);
     }
 
-    if (Math.abs(totalPagamentos - total) > 0.01) {
+    if (Math.round(totalPagamentos * 100) !== Math.round(total * 100)) {
       throw new Error(
         `Pagamentos (${totalPagamentos.toFixed(2)}) diferentes do total da venda (${total.toFixed(2)}).`
       );
@@ -718,8 +751,8 @@ export async function criarVenda(dados: CriarVendaPayload) {
         dados.usuarioId,
         venda.lastID,
         vendaAPrazo
-          ? `Venda A PRAZO concluída no PDV. Total: R$ ${total.toFixed(2)}.`
-          : `Venda concluída no PDV. Total: R$ ${total.toFixed(2)}.`,
+          ? `Venda A PRAZO concluída no PDV. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.`
+          : `Venda concluída no PDV. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.`,
       ]
     );
 
