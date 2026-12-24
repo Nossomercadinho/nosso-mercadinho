@@ -70,7 +70,7 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
   });
   const port=await new Promise(resolve=>{const server=net.createServer();server.listen(0,'127.0.0.1',()=>{const p=server.address().port;server.close(()=>resolve(p));});});
   temp=fs.mkdtempSync(path.join(os.tmpdir(),'mercadinho-pg-test-'));
-  child=spawn(process.execPath,[path.join(root,'dist/app.js')],{cwd:temp,windowsHide:true,env:{...process.env,DB_CLIENT:'postgres',DATABASE_URL:target.toString(),PG_SSL:'disable',NODE_ENV:'test',JWT_SECRET:randomBytes(32).toString('hex'),PORT:String(port)},stdio:['ignore','pipe','pipe']});
+  child=spawn(process.execPath,[path.join(root,'dist/app.js')],{cwd:temp,windowsHide:true,env:{...process.env,PDV_PERMITIR_FILIAIS:'1',DB_CLIENT:'postgres',DATABASE_URL:target.toString(),PG_SSL:'disable',NODE_ENV:'test',JWT_SECRET:randomBytes(32).toString('hex'),PORT:String(port)},stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',v=>{logs+=v;});child.stderr.on('data',v=>{logs+=v;});
   const base=`http://127.0.0.1:${port}/api`;
   for(let i=0;i<150;i++){try{if((await fetch(base)).ok)break;}catch{}assert.equal(child.exitCode,null,logs);await new Promise(r=>setTimeout(r,100));}
@@ -147,6 +147,18 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
   await t.test('PDV Matriz no PostgreSQL: cadastro local, operador, cartão e fechamento sem lançamento financeiro',async()=>{
     await request('/caixas/operadores',1,'PUT',{lojaId:1,nomes:['Operador PG']});
     const opened=(await request('/caixas/abrir',1,'POST',{lojaId:1,localId:1,saldoInicial:50,operador:'Operador PG'},201)).sessao;
+    const dia = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+    const hora = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    if (hora >= '09:00') {
+      await db.query('UPDATE caixas_sessoes SET aberto_em=$1 WHERE id=$2',[dia+'T03:01:00.000Z',opened.id]);
+      const p = (await request(`/caixas/${opened.id}/conferencia`,1)).pendente;
+      assert.ok(p);
+      await request('/vendas/pdv/produto/7899871230001',1,'GET',undefined,400);
+      await request(`/caixas/${opened.id}/conferencia`,1,'POST',{...p,operador:'Operador PG'});
+      assert.equal((await request(`/caixas/${opened.id}/conferencia`,1)).pendente,null);
+      assert.equal((await request(`/caixas/${opened.id}`,1)).conferencias[0].operador,'Operador PG');
+      assert.equal((await db.query('SELECT saldo_inicial FROM caixas_sessoes WHERE id=$1',[opened.id])).rows[0].saldo_inicial,50);
+    }
     const antes=(await request('/vendas/pdv/produto/7899871230001',1)).produto;
     assert.equal(antes.precoVenda,0);
     const vinculo=(await request('/vendas/pdv/cadastro-rapido',1,'POST',{ean:antes.ean,precoVenda:12,precoCusto:5,operador:'Operador PG'})).produto;

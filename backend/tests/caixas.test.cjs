@@ -21,7 +21,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   let logs = '', db;
   const child = spawn(process.execPath, ['-r', require.resolve('ts-node/register/transpile-only'), path.join(root, 'src/app.ts')], {
     cwd: temp, windowsHide: true,
-    env: { ...process.env, DB_CLIENT: "sqlite", DATABASE_URL: "", PORT: String(port), JWT_SECRET: randomBytes(32).toString('hex'), TS_NODE_PROJECT: path.join(root, 'tsconfig.json') },
+    env: { ...process.env, PDV_PERMITIR_FILIAIS:'1', DB_CLIENT: "sqlite", DATABASE_URL: "", PORT: String(port), JWT_SECRET: randomBytes(32).toString('hex'), TS_NODE_PROJECT: path.join(root, 'tsconfig.json') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', d => { logs += d; });
@@ -209,6 +209,21 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request('/api/caixas/abrir',financeiro.token,'POST',{lojaId:1,localId:1,saldoInicial:20,operador:'Operador Um'},403);
     const financeiroAntes = (await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes;
     const nova = (await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:5,operador:'Operador Um'},201)).sessao;
+    // Exercise the mandatory time window using an earlier opening in the disposable database.
+    const dataHoje = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+    const horarioAgora = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    if (horarioAgora >= '09:00') {
+      await run("UPDATE caixas_sessoes SET aberto_em=? WHERE id=?", [dataHoje+'T03:01:00.000Z',nova.id]);
+      const {pendente} = await request(`/api/caixas/${nova.id}/conferencia`,cashier.token);
+      assert.ok(pendente);
+      await request('/api/vendas',cashier.token,'POST',sale(1,'PIX'),400);
+      await request(`/api/caixas/${nova.id}/conferencia`,cashier.token,'POST',{...pendente,operador:'Inválido'},400);
+      await request(`/api/caixas/${nova.id}/conferencia`,cashier.token,'POST',{...pendente,operador:'Operador Um'});
+      assert.equal((await request(`/api/caixas/${nova.id}/conferencia`,cashier.token)).pendente,null);
+      const conferencias=(await request(`/api/caixas/${nova.id}`,admin)).conferencias;
+      assert.equal(conferencias.length,1);assert.equal(conferencias[0].operador,'Operador Um');assert.equal(conferencias[0].contado,undefined);
+      assert.equal((await get('SELECT saldo_inicial FROM caixas_sessoes WHERE id=?',[nova.id])).saldo_inicial,5);
+    }
     await request('/api/vendas',cashier.token,'POST',sale(1,'CARTAO_CREDITO'),400);
     await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'DEBITO_LARANJA',valor:4},{forma:'CREDITO_AMARELA',valor:6}]},201);
     const cliente=await run("INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES ('Cliente fictício','12345678901','41999999999',100)");

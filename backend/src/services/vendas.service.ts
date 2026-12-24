@@ -1,6 +1,6 @@
-import { FORMAS_PDV, diaPdv, operadorValido } from '../domain/pdv-operacao';
+import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz } from '../domain/pdv-operacao';
 import db from '../database/database';
-import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao } from './caixas.service';
+import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao, exigirConferenciaEmDia } from './caixas.service';
 import { garantirVinculosCadastros, exigirCadastroNaLoja, vincularCadastroNaLoja } from './cadastros-lojas.service';
 import { garantirPrecosCatalogoLoja } from './catalogo-lojas.service';
 
@@ -378,6 +378,7 @@ export async function cadastrarPrecoPdv(lojaId: number, localId: number, dados: 
   return transacaoCaixa(async () => {
     const caixa = await get<any>("SELECT cs.aberto_em AS abertoEm, l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO'", [caixaSessaoId, usuarioId, lojaId, localId]);
     if (caixa?.tipo !== 'MATRIZ' || diaPdv(caixa.abertoEm) !== diaPdv() || operadorValido(await operadorSessao(caixaSessaoId)) !== operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
+    await exigirConferenciaEmDia(caixaSessaoId,caixa.abertoEm);
     let produto = await get<any>('SELECT id,nome,ativo FROM produtos WHERE ean=?', [ean]);
     if (produto && Number(produto.ativo) !== 1) throw new Error('Produto desativado. Solicite revisão administrativa.');
     if (!produto) {
@@ -409,6 +410,7 @@ export async function listarLocaisPdv(lojaIds: number[]) {
       WHERE le.ativo = 1
         AND l.ativo = 1
         AND le.permite_venda = 1
+        ${pdvExclusivoMatriz() ? "AND l.tipo = 'MATRIZ'" : ""}
         AND l.id IN (${lojaIds.map(() => '?').join(',')})
       ORDER BY l.nome COLLATE NOCASE, le.nome COLLATE NOCASE
     `, lojaIds
@@ -457,11 +459,13 @@ export async function criarVenda(dados: CriarVendaPayload) {
 
   return transacaoCaixa(async () => {
     const matriz = local.tipo_loja === 'MATRIZ';
+    if (pdvExclusivoMatriz() && !matriz) throw new Error('PDV exclusivo da Matriz.');
     const sessao = await get<any>(`SELECT id, aberto_em AS abertoEm FROM caixas_sessoes WHERE id = ? AND usuario_id = ?
       AND loja_id = ? AND local_id = ? AND status = 'ABERTO'`,
       [dados.caixaSessaoId, dados.usuarioId, dados.lojaId, dados.localId]);
     if (!sessao) throw new Error('O caixa foi encerrado ou não pertence ao operador desta venda.');
     if (matriz && (diaPdv(sessao.abertoEm) !== diaPdv() || operadorValido(await operadorSessao(dados.caixaSessaoId)) !== dados.operador)) throw new Error('Confirme o operador atual e a data do caixa.');
+    if (matriz) await exigirConferenciaEmDia(dados.caixaSessaoId, sessao.abertoEm);
     const itensPreparados: any[] = [];
     let total = 0;
 

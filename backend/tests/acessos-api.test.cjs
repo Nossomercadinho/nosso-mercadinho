@@ -20,7 +20,7 @@ test('API aplica papéis e isolamento de mercados durante sessões já autentica
   let logs = '';
   let db;
   const child = spawn(process.execPath, ['-r', require.resolve('ts-node/register/transpile-only'), path.join(root, 'src/app.ts')], {
-    cwd: temp, env: { ...process.env, DB_CLIENT: 'sqlite', DATABASE_URL: '', PORT: String(port), JWT_SECRET: randomBytes(32).toString('hex'), TS_NODE_PROJECT: path.join(root, 'tsconfig.json') },
+    cwd: temp, env: { ...process.env, PDV_PERMITIR_FILIAIS:'1', DB_CLIENT: 'sqlite', DATABASE_URL: '', PORT: String(port), JWT_SECRET: randomBytes(32).toString('hex'), TS_NODE_PROJECT: path.join(root, 'tsconfig.json') },
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', data => { logs += data; }); child.stderr.on('data', data => { logs += data; });

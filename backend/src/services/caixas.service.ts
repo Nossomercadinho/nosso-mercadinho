@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv } from '../domain/pdv-operacao';
+import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz } from '../domain/pdv-operacao';
 import { buscarFechamento, salvarFechamento } from './fechamento-diario.service';
 import { UsuarioAcesso, lojaPermitida, listarLojasPermitidas, obterUsuarioAcesso } from './acessos.service';
 
@@ -128,6 +128,35 @@ async function auditarCaixa(usuario: UsuarioAcesso, id: number, acao: string, de
   const executor = await obterExecutorUsuario(usuario);
   await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV',?,'caixas_sessoes',?,?)", [executor.id, usuario.id, acao, id, descricao]);
 }
+async function ultimaConferencia(id: number) {
+  const r = await get<any>("SELECT descricao FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFERENCIA_PROGRAMADA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id DESC LIMIT 1", [id]);
+  return r ? JSON.parse(r.descricao) : null;
+}
+export async function conferenciaPendente(id: number, abertoEm: string) {
+  return horarioConferenciaPendente(abertoEm, await ultimaConferencia(id));
+}
+export async function exigirConferenciaEmDia(id: number, abertoEm: string) {
+  const pendente = await conferenciaPendente(id, abertoEm);
+  if (pendente) throw new Error('Confirmação obrigatória das ' + pendente.horario + '. Confirme quem está operando antes de continuar.');
+}
+export async function statusConferencia(usuario: UsuarioAcesso, id: number) {
+  const sessao = await obterSessaoAberta(usuario.id);
+  if (!sessao || Number(sessao.id) !== id || !lojaPermitida(usuario, Number(sessao.lojaId)) || !await matriz(Number(sessao.lojaId))) throw new Error('Caixa não disponível.');
+  return { pendente: await conferenciaPendente(id, sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv() };
+}
+export async function conferirCaixaProgramado(usuario: UsuarioAcesso, id: number, dados: any) {
+  return transacaoCaixa(async () => {
+    const sessao = await obterSessaoAberta(usuario.id);
+    if (!sessao || Number(sessao.id) !== id || !lojaPermitida(usuario, Number(sessao.lojaId)) || !await matriz(Number(sessao.lojaId)) || !await caixaNovoPdv(id)) throw new Error('Caixa inválido.');
+    const pendente = await conferenciaPendente(id,sessao.abertoEm);
+    if (!pendente) throw new Error('Não existe confirmação obrigatória pendente. Atualize a tela.');
+    if (dados.dia !== pendente.dia || dados.horario !== pendente.horario) throw new Error('O horário da confirmação mudou. Atualize a tela.');
+    const operador = operadorValido(dados.operador, await operadoresMatriz(Number(sessao.lojaId)));
+    await auditarCaixa(usuario,id,'OPERADOR_CAIXA',operador);
+    await auditarCaixa(usuario,id,'CONFERENCIA_PROGRAMADA',JSON.stringify({...pendente,operador}));
+    return { sessao: await comResumo(sessao), conferido: pendente };
+  });
+}
 export async function selecionarOperadorCaixa(usuario: UsuarioAcesso, id: number, operador: unknown) {
   return transacaoCaixa(async () => {
     const sessao = await obterSessaoAberta(usuario.id);
@@ -139,16 +168,18 @@ export async function selecionarOperadorCaixa(usuario: UsuarioAcesso, id: number
 }
 export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
   const sessao = await obterSessaoAberta(usuario.id);
-  if (!sessao) throw new Error('Abra o caixa e escolha o mercado antes de iniciar uma venda.');
+  if (!sessao) throw new Error('Abra o caixa da Matriz antes de iniciar uma venda.');
   if (!lojaPermitida(usuario, Number(sessao.lojaId))) throw new Error('Você não tem mais acesso ao mercado deste caixa. Solicite à administração o encerramento do acesso.');
   const local = await get<any>(`SELECT le.id FROM locais_estoque le JOIN lojas l ON l.id = le.loja_id
     WHERE le.id = ? AND le.loja_id = ? AND le.ativo = 1 AND le.permite_venda = 1 AND l.ativo = 1`, [sessao.localId, sessao.lojaId]);
   if (!local) throw new Error('O mercado ou local deste caixa está desativado para vendas.');
   const ehMatriz = await matriz(Number(sessao.lojaId));
+  if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('PDV exclusivo da Matriz. Encerre o caixa legado sem novas vendas.');
   if (ehMatriz) {
     if (!await caixaNovoPdv(sessao.id)) throw new Error('Caixa anterior à implantação. Encerre-o sem gerar novo fechamento diário.');
     if (diaPdv(sessao.abertoEm) !== diaPdv()) throw new Error('O caixa é de outro dia. Encerre-o antes de vender.');
     operadorValido(await operadorSessao(sessao.id));
+    await exigirConferenciaEmDia(sessao.id, sessao.abertoEm);
   }
   return { ...sessao, matriz: ehMatriz };
 }
@@ -179,7 +210,8 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 }
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
-  return { ...sessao, operador: await operadorSessao(sessao.id), matriz: await matriz(Number(sessao.lojaId)), legado: await matriz(Number(sessao.lojaId)) && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
+  const ehMatriz = await matriz(Number(sessao.lojaId));
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, legado: await matriz(Number(sessao.lojaId)) && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -201,8 +233,10 @@ export async function contextoCaixas(usuario: UsuarioAcesso) {
   const lojasPermitidas = await listarLojasPermitidas(usuario);
   const lojas = [];
   for (const loja of lojasPermitidas) {
+    const ehMatriz = await matriz(loja.id);
+    if (pdvExclusivoMatriz() && !ehMatriz) continue;
     const locais = await all<any>(`SELECT id,nome FROM locais_estoque WHERE loja_id = ? AND ativo = 1 AND permite_venda = 1 ORDER BY nome COLLATE NOCASE`, [loja.id]);
-    if (locais.length) lojas.push({ id: loja.id, nome: loja.nome, matriz: await matriz(loja.id), locais });
+    if (locais.length) lojas.push({ id: loja.id, nome: loja.nome, matriz: ehMatriz, locais });
   }
   const aberta = await obterSessaoAberta(usuario.id);
   // Keep one's own open session visible if access was removed, so it can be closed.
@@ -227,7 +261,8 @@ export async function detalheSessaoCaixa(usuario: UsuarioAcesso, id: number) {
   if (!sessao || !await podeLerSessao(usuario, sessao)) throw new Error('Caixa não encontrado ou sem permissão para consulta.');
   const resumo = await resumoSessao(sessao);
   const operadoresHistorico = await all<any>("SELECT descricao AS operador,usuario_sessao_id AS usuarioId,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='OPERADOR_CAIXA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
-  return { sessao: await comResumo(sessao), resumo, operadoresHistorico };
+  const conferencias = await all<any>("SELECT descricao, usuario_sessao_id AS usuarioId, criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFERENCIA_PROGRAMADA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
+  return { sessao: await comResumo(sessao), resumo, operadoresHistorico, conferencias: conferencias.map(r=>({...JSON.parse(r.descricao),usuarioId:r.usuarioId,data:r.data})) };
 }
 function moedaValida(valor: unknown, nome: string) {
   if ((typeof valor !== 'number' && typeof valor !== 'string') || String(valor).trim() === '') throw new Error(`Informe ${nome}.`);
@@ -250,6 +285,7 @@ export async function abrirCaixa(usuario: UsuarioAcesso, dados: any) {
       WHERE le.id = ? AND le.loja_id = ? AND le.ativo = 1 AND le.permite_venda = 1 AND l.ativo = 1`, [localId, lojaId]);
     if (!local) throw new Error('Local de venda não disponível neste mercado.');
     const ehMatriz = await matriz(lojaId);
+    if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('A abertura do PDV é exclusiva da Matriz.');
     const operador = ehMatriz ? operadorValido(dados.operador, await operadoresMatriz(lojaId)) : null;
     if (ehMatriz) {
       const fechamento = await buscarFechamento(diaPdv(),lojaId);

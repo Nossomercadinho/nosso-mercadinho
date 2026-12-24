@@ -128,6 +128,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [operadores, setOperadores] = useState<string[]>([]);
   const [operadorConfirmado, setOperadorConfirmado] = useState(false);
   const [operadorEscolhido, setOperadorEscolhido] = useState('');
+  const conferenciaVersao = useRef(0);
   const [movimento, setMovimento] = useState('');
   const [movValor, setMovValor] = useState('');
   const [movMotivo, setMovMotivo] = useState('');
@@ -481,7 +482,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
 
   async function finalizarVenda() {
     if (finalizando) return;
-    if (sessao?.matriz && (!operadorConfirmado || sessao.caixaAnterior || sessao.legado)) { setErro('Confirme o operador e a data do caixa.'); return; }
+    if (sessao?.matriz && (!operadorConfirmado || sessao.caixaAnterior || sessao.legado || sessao.conferenciaPendente)) { setErro('Confirme o operador e a data do caixa.'); return; }
     if (!sessao) { setErro('Abra seu caixa antes de registrar a venda.'); return; }
     const extraTotal = pagamentosExtras.reduce((s,p)=>s + Math.round(numero(p.valor)*100),0)/100;
     const principal = Math.round((total-extraTotal)*100)/100;
@@ -631,6 +632,40 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     else window.location.hash = encodeURIComponent("Visão Geral");
   }
 
+  useEffect(() => {
+    if (!sessao?.matriz || sessao.legado || sessao.caixaAnterior) return;
+    const id = sessao.id;
+    let ativo = true;
+    const conferirHorario = async () => {
+      const versao = ++conferenciaVersao.current;
+      try {
+        const data = await caixaRequest(`/${id}/conferencia`);
+        if (!ativo || versao !== conferenciaVersao.current) return;
+        setSessao(atual => atual?.id === id ? {...atual, conferenciaPendente:data.pendente, caixaAnterior:data.caixaAnterior} : atual);
+      } catch { /* O servidor continua bloqueando vendas sem conferência. */ }
+    };
+    void conferirHorario();
+    const timer = window.setInterval(conferirHorario, 15000);
+    window.addEventListener('focus', conferirHorario);
+    return () => { ativo=false; window.clearInterval(timer); window.removeEventListener('focus', conferirHorario); };
+  }, [sessao?.id, sessao?.matriz, sessao?.legado, sessao?.caixaAnterior]);
+  const horarioPendente = sessao?.conferenciaPendente?.horario;
+  useEffect(() => {
+    if (horarioPendente) {
+      setOperadorEscolhido(''); setErroOperacao('');
+    }
+  }, [horarioPendente]);
+  async function confirmarConferencia(event: FormEvent) {
+    event.preventDefault(); if (!sessao?.conferenciaPendente || !operadorEscolhido || salvandoOperacao) return;
+    setSalvandoOperacao(true); setErroOperacao('');
+    try {
+      const data = await caixaRequest(`/${sessao.id}/conferencia`, {method:'POST',body:JSON.stringify({...sessao.conferenciaPendente,operador:operadorEscolhido})});
+      conferenciaVersao.current++;
+      aplicarSessao(data.sessao); setOperadorConfirmado(true);
+      setMensagem('Operador confirmado. Continue a venda.');
+    } catch(e) {setErroOperacao(e instanceof Error?e.message:'Não foi possível registrar conferência.');}
+    finally {setSalvandoOperacao(false);}
+  }
   async function salvarOperadores(event: FormEvent) {
     event.preventDefault(); if(salvandoOperacao)return;
     setSalvandoOperacao(true);setErroOperacao('');
@@ -822,7 +857,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           </div>
         </div>
         <div className="pos-topbar-actions">{!sessao && <a className="pos-session-close" href="/Nosso-Mercadinho-PDV.url" download>Baixar atalho do PDV</a>}{podeConfigurar && mercados.some(l=>l.matriz) && (!sessao || sessao.legado) && !itens.length && <button type="button" className="pos-session-close" onClick={()=>{setListaOperadores(operadores.join("\n"));setErroOperacao("");setConfigOperadores(true);}}>Configurar operadores</button>}
-          {sessao?.matriz && operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && <><button type="button" className="pos-session-close" disabled={itens.length>0||finalizando} onClick={()=>{setOperadorEscolhido('');setOperadorConfirmado(false);setErroOperacao('');}}>Trocar operador</button>{[['SUPRIMENTO','Suprimento'],['SANGRIA','Sangria'],['TROCA','Troca de dinheiro'],['DESPESA','Despesa']].map(([tipo,label])=><button key={tipo} type="button" className="pos-session-close" disabled={finalizando||itens.length>0} onClick={()=>{setMovimento(tipo);setMovValor('');setMovMotivo('');setErroOperacao('');}}>{label}</button>)}</>}
+          {sessao?.matriz && operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente && <><button type="button" className="pos-session-close" disabled={itens.length>0||finalizando} onClick={()=>{setOperadorEscolhido('');setOperadorConfirmado(false);setErroOperacao('');}}>Trocar operador</button>{[['SUPRIMENTO','Suprimento'],['SANGRIA','Sangria'],['TROCA','Troca de dinheiro'],['DESPESA','Despesa']].map(([tipo,label])=><button key={tipo} type="button" className="pos-session-close" disabled={finalizando||itens.length>0} onClick={()=>{setMovimento(tipo);setMovValor('');setMovMotivo('');setErroOperacao('');}}>{label}</button>)}</>}
           {sessao && <button type="button" className="pos-session-close"  disabled={finalizando || itens.length > 0 || Boolean(sessao.matriz && !operadorConfirmado)} title={itens.length ? 'Conclua ou limpe a venda antes de fechar o caixa' : 'Conferir e encerrar o expediente'} onClick={() => setFecharAberto(true)}><Icon name="calendar" size={16} />Fechar caixa</button>}
           <span className={sessao ? "pos-status ready" : "pos-status"}>
             <Icon name={sessao ? "check" : "clock"} size={15} />
@@ -844,7 +879,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           </button>
         </div>
       </header>
-      {!contextoCarregado ? <div className="pos-session-loading">Carregando seus mercados e seu expediente...</div> : !sessao ? <><AberturaCaixa lojaInicialId={mercados.find(l=>l.matriz)?.id || lojaAtiva?.id} lojas={mercados} operadores={operadores} onOpened={session => { selecionarLoja(session.lojaId); aplicarSessao(session); setOperadorConfirmado(true); setUltimoFechamento(null); }} onHistory={podeConsultarHistorico ? verHistorico : undefined} ultimoFechamento={ultimoFechamento} />{erro && <div className="pos-alert" role="alert">{erro}<button type="button" onClick={() => void carregarLocais()}>Tentar novamente</button></div>}</> : sessao.matriz && !operadorConfirmado ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>Quem estará operando?</h2><p>Login: {sessao.usuarioNome} · Caixa #{sessao.id}</p><label>Operador<select value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao && <p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido||salvandoOperacao} onClick={()=>void confirmarOperador()}>Confirmar operador</button></div></div> : sessao.matriz && (sessao.caixaAnterior || sessao.legado) ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>{sessao.legado?'Caixa anterior à implantação':'Caixa de dia anterior'}</h2><p>Encerre o expediente de {sessao.diaOperacional} antes de abrir o caixa de hoje.{sessao.legado?' O fechamento diário antigo será preservado.':''}</p><button className="cash-open-submit" onClick={()=>setFecharAberto(true)}>Conferir e fechar caixa anterior</button></div></div> : <>
+      {!contextoCarregado ? <div className="pos-session-loading">Carregando seus mercados e seu expediente...</div> : !sessao ? <><AberturaCaixa lojaInicialId={mercados.find(l=>l.matriz)?.id || lojaAtiva?.id} lojas={mercados} operadores={operadores} onOpened={session => { selecionarLoja(session.lojaId); aplicarSessao(session); setOperadorConfirmado(true); setUltimoFechamento(null); }} onHistory={podeConsultarHistorico ? verHistorico : undefined} ultimoFechamento={ultimoFechamento} />{erro && <div className="pos-alert" role="alert">{erro}<button type="button" onClick={() => void carregarLocais()}>Tentar novamente</button></div>}</> : sessao.matriz && sessao.conferenciaPendente && !sessao.caixaAnterior && !sessao.legado && !finalizando ? <div className="cash-opening-layout"><div className="cash-opening-intro"><h1>Confirmação obrigatória das {sessao.conferenciaPendente.horario}</h1><p>Confirme ou troque o operador. A venda em andamento fica preservada. Não é necessário contar o dinheiro novamente.</p></div><form className="cash-opening-form" onSubmit={confirmarConferencia}><h2>Quem está no caixa?</h2><p>Login: {sessao.usuarioNome}</p><label>Quem estará operando?<select required value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido || salvandoOperacao}>Confirmar e continuar</button></form></div> : sessao.matriz && !operadorConfirmado ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>Quem estará operando?</h2><p>Login: {sessao.usuarioNome} · Caixa #{sessao.id}</p><label>Operador<select value={operadorEscolhido} onChange={e=>setOperadorEscolhido(e.target.value)}><option value="">Selecione o operador</option>{operadores.map(nome=><option key={nome}>{nome}</option>)}</select></label>{erroOperacao && <p role="alert">{erroOperacao}</p>}<button className="cash-open-submit" disabled={!operadorEscolhido||salvandoOperacao} onClick={()=>void confirmarOperador()}>Confirmar operador</button></div></div> : sessao.matriz && (sessao.caixaAnterior || sessao.legado) ? <div className="cash-opening-layout"><div className="cash-opening-form"><h2>{sessao.legado?'Caixa anterior à implantação':'Caixa de dia anterior'}</h2><p>Encerre o expediente de {sessao.diaOperacional} antes de abrir o caixa de hoje.{sessao.legado?' O fechamento diário antigo será preservado.':''}</p><button className="cash-open-submit" onClick={()=>setFecharAberto(true)}>Conferir e fechar caixa anterior</button></div></div> : <>
       <div className="pos-body">
         <section className="pos-operation" aria-label="Venda em andamento">
           <div className="pos-operation-heading">
@@ -1093,8 +1128,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       )}
       </>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
-      <Dialog open={Boolean(movimento)} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
-      <Dialog open={Boolean(rapido)} title="Cadastro rápido · Matriz" close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}><p>EAN: {rapido?.ean}</p><label>Produto<input required maxLength={200} value={rapidoNome} readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
+      <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
+      <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title="Cadastro rápido · Matriz" close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}><p>EAN: {rapido?.ean}</p><label>Produto<input required maxLength={200} value={rapidoNome} readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
       {sessao && <FechamentoCaixa open={fecharAberto} session={sessao} close={() => setFecharAberto(false)} onClosed={closed => { setFecharAberto(false); setUltimoFechamento(closed); setOperadorConfirmado(false); setOperadorEscolhido(''); limparVenda(); aplicarSessao(null); }} />}
     </div>
   );
