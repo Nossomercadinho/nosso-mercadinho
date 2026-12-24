@@ -81,6 +81,13 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   const other = await makeUser('bruna', role, [store2]);
   const supervisor = await makeUser('carla', roleManager, [1, store2]);
   const salesManager = await makeUser('daniela', roleViewer, [1]);
+  const contaDefinida = await request('/api/caixas/operadores',admin,'PUT',{lojaId:1,nomes:['Operador Um','Operador Dois'],loginCaixa:'ana@caixas.test'});
+  assert.equal(contaDefinida.loginCaixa.email,'ana@caixas.test');assert.equal(contaDefinida.loginCaixa.autorizado,false);
+  const ctxCaixa = await request('/api/caixas/contexto',cashier.token);
+  assert.equal(ctxCaixa.loginCaixa.autorizado,true);
+  await request('/api/caixas/abrir',admin,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Um'},400);
+  await request('/api/caixas/operadores',admin,'PUT',{lojaId:1,nomes:['Operador Um'],loginCaixa:'admin@caixas.test'},400);
+
   const product = await request('/api/produtos', admin, 'POST', { ean: '7890000000001', nome: 'Café para teste', precoVenda: 10, precoCusto: 5, estoqueInicial: 20, unidadeMedida: 'UN' }, 201);
   const productId = product.id;
   await run('INSERT INTO produtos_lojas (produto_id,loja_id,preco_venda) VALUES (?,?,15)', [productId, store2]);
@@ -127,11 +134,14 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   await t.test('venda usa sessão autenticada, permite preço específico e rejeita mercado forjado', async () => {
     await request('/api/vendas', cashier.token, 'POST', { ...sale(1, 'PIX'), lojaId: store2, localId: local2 }, [400,403]);
     await request('/api/vendas', cashier.token, 'POST', { ...sale(1, 'PIX'), itens: [{ produtoId: exclusive, quantidade: 1 }], pagamentos: [{ forma: 'PIX', valor: 7 }] }, 400);
-    cashSaleId = (await request('/api/vendas', cashier.token, 'POST', { ...sale(2, 'DINHEIRO'), codigoExecutor: 'FORJADO' }, 201)).vendaId;
+    await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),observacao:'x'.repeat(1001)},400);
+    const vendaComNota = await request('/api/vendas', cashier.token, 'POST', { ...sale(2, 'DINHEIRO'), codigoExecutor: 'FORJADO', observacao:'  Cliente procurou produto de teste  ' }, 201);
+    cashSaleId = vendaComNota.vendaId;
+    assert.ok(vendaComNota.criadoEm);assert.equal(vendaComNota.operador,'Operador Um');
     await request('/api/vendas', cashier.token, 'POST', sale(1, 'PIX'), 201);
     await request('/api/vendas', supervisor.token, 'POST', sale(1, 'DINHEIRO', 15), 201);
     const persisted = await get('SELECT v.*,e.usuario_id AS executorUsuario FROM vendas v JOIN executores e ON e.id = v.executor_id WHERE v.id = ?', [cashSaleId]);
-    assert.equal(persisted.caixa_sessao_id, session.id); assert.equal(persisted.usuario_id, cashier.id); assert.equal(persisted.executorUsuario, cashier.id);
+    assert.equal(persisted.caixa_sessao_id, session.id); assert.equal(persisted.usuario_id, cashier.id); assert.equal(persisted.executorUsuario, cashier.id);assert.equal(persisted.observacao,'Cliente procurou produto de teste');
     assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = 1', [productId])).quantidade, 17);
     assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = ?', [productId, local2])).quantidade, 6);
   });
@@ -163,7 +173,11 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request(`/api/caixas/${session.id}/fechar`, admin, 'POST', { valorContado: 120 }, 400);
     const store1Sales = await request('/api/vendas-gestao?lojaId=1', supervisor.token);
     assert.ok(store1Sales.vendas.every(v => v.lojaId === 1));
-    await request(`/api/vendas/${cashSaleId}`, salesManager.token);
+    const linha = store1Sales.vendas.find(v=>v.id===cashSaleId);assert.equal(linha.operador,'Operador Um');assert.equal(linha.observacao,'Cliente procurou produto de teste');assert.ok(linha.criadoEm);
+    const vendaDetalhe = await request(`/api/vendas/${cashSaleId}`, salesManager.token);assert.equal(vendaDetalhe.venda.operador,'Operador Um');
+    const gestaoDetalhe=await request(`/api/vendas-gestao/${cashSaleId}`,salesManager.token);assert.equal(gestaoDetalhe.venda.observacao,'Cliente procurou produto de teste');
+    const registro = (await request(`/api/caixas/${session.id}`,admin)).vendasHistorico.find(v=>v.id===cashSaleId);
+    assert.ok(registro.data);assert.equal(registro.operador,'Operador Um');assert.equal(registro.observacao,'Cliente procurou produto de teste');
     await request('/api/vendas/pdv/pesquisar?q=7890', salesManager.token, 'GET', undefined, 403);
     await request('/api/vendas', salesManager.token, 'POST', sale(1, 'PIX'), 403);
   });

@@ -15,7 +15,7 @@ router.get('/contexto', async (req: RequestAutenticada, res) => {
   catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
 });
 router.put('/operadores', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
-  try { res.json({ sucesso:true, operadores: await configurarOperadores(await usuario(req),Number(req.body?.lojaId),req.body?.nomes) });}
+  try { const acesso=await usuario(req); const operadores=await configurarOperadores(acesso,Number(req.body?.lojaId),req.body?.nomes,req.body?.loginCaixa); const contexto=await contextoCaixas(acesso); res.json({ sucesso:true, operadores, loginCaixa:contexto.loginCaixa });}
   catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.get('/', async (req: RequestAutenticada, res) => {

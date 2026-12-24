@@ -164,7 +164,11 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const vinculo=(await request('/vendas/pdv/cadastro-rapido',1,'POST',{ean:antes.ean,precoVenda:12,precoCusto:5,operador:'Operador PG'})).produto;
     assert.equal(vinculo.precoVenda,12);
     await request(`/caixas/${opened.id}/movimentar`,1,'POST',{tipo:'SANGRIA',valor:10,motivo:'Teste PostgreSQL',operador:'Operador PG'});
-    await request('/vendas',1,'POST',{operador:'Operador PG',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},201);
+    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},201);
+    assert.ok(vendaNota.criadoEm);assert.equal(vendaNota.operador,'Operador PG');
+    const vendasMatriz=await request('/vendas-gestao?dataInicio=2020-01-01&dataFim=2099-01-01',1);
+    const linha=vendasMatriz.vendas.find(v=>v.id===vendaNota.vendaId);assert.equal(linha.operador,'Operador PG');assert.equal(linha.observacao,'Produto procurado no teste');
+    assert.equal((await request(`/caixas/${opened.id}`,1)).vendasHistorico[0].observacao,'Produto procurado no teste');
     const closed=await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'Operador PG',conferidos:{CREDITO_LARANJA:10}});
     assert.equal(closed.resumo.valorEsperado,42);
     assert.equal(closed.fechamentoDiario.totalInformado,12);
@@ -172,6 +176,14 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal((await db.query('SELECT id FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rowCount,0);
     await request('/financeiro/sincronizar-fechamentos',1,'POST',{lojaId:1});
     assert.equal((await db.query('SELECT id FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rowCount,0);
+    const papelCaixa=(await request('/usuarios/papeis',null,'POST',{nome:'PDV exclusivo Matriz PG',permissoes:['pdv']},201)).papel;
+    await request('/usuarios',null,'POST',{nome:'Caixa compartilhado PG',email:'caixa-matriz@pg.test',senha,papelId:papelCaixa.id,lojaIds:[1]},201);
+    const cfg=await request('/caixas/operadores',1,'PUT',{lojaId:1,nomes:['Operador PG'],loginCaixa:'caixa-matriz@pg.test'});
+    assert.equal(cfg.loginCaixa.autorizado,false);
+    await request('/caixas/abrir',1,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador PG'},400);
+    const caixaToken=(await request('/auth/login',null,'POST',{email:'caixa-matriz@pg.test',senha})).token;
+    const contexto=(await request('/caixas/contexto',1,'GET',undefined,200,caixaToken));
+    assert.equal(contexto.loginCaixa.email,'caixa-matriz@pg.test');assert.equal(contexto.loginCaixa.autorizado,true);
   });
 
 });
