@@ -883,3 +883,10 @@
 .pos-item-description { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pos-item-text { min-width: 0; overflow-wrap: anywhere; }
 .pos-search-results > button > .pos-product-photo { width: 40px; height: 44px; }
+.pos-topbar-actions { flex-wrap: wrap; justify-content: flex-end; }
+.pos-payment-methods button.pos-laranja { border-color: #ed710c; background: #fff1e4; color: #8c3500; }
+.pos-payment-methods button.pos-amarela { border-color: #daa800; background: #fff8c8; color: #6b5300; }
+.pos-payment-methods button.pos-laranja.selected,.pos-payment-methods button.pos-amarela.selected { outline: 2px solid currentColor; outline-offset: -2px; }
+.pos-mixed { display: grid; gap: 8px; }
+.pos-mixed-row { display: grid; grid-template-columns: minmax(0,1fr) 80px auto; gap: 4px; }
+.pos-mixed-row input,.pos-mixed-row select { min-width: 0; width: 100%; }

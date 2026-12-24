@@ -121,9 +121,10 @@ test('instalação nova e fluxos operacionais', { timeout: 60000 }, async t => {
   });
 
   await t.test('venda no PDV reduz saldo e registra auditoria', async () => {
-    const payload = { itens: [{ produtoId: productId, quantidade: 2 }], pagamentos: [{ forma: 'PIX', valor: 20 }] };
+    await request('/api/caixas/operadores', admin, 'PUT', {lojaId:1,nomes:['Operador Teste']});
+    const payload = { operador:'Operador Teste', itens: [{ produtoId: productId, quantidade: 2 }], pagamentos: [{ forma: 'PIX', valor: 20 }] };
     await request('/api/vendas', cashier, 'POST', payload, 400);
-    const opened = await request('/api/caixas/abrir', cashier, 'POST', { lojaId: 1, localId: 1, saldoInicial: 50 }, 201);
+    const opened = await request('/api/caixas/abrir', cashier, 'POST', { lojaId: 1, localId: 1, saldoInicial: 50, operador:'Operador Teste' }, 201);
     assert.equal(opened.sessao.usuarioNome, 'CAIXA');
     const sale = await request('/api/vendas', cashier, 'POST', payload, 201);
     assert.ok(sale);
@@ -132,10 +133,10 @@ test('instalação nova e fluxos operacionais', { timeout: 60000 }, async t => {
     assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = 1', [productId])).quantidade, 6);
     const catalog = await request('/api/produtos', admin);
     assert.equal(catalog.produtos[0].estoque, 6, 'O catálogo deve refletir o saldo após a venda, não o estoque inicial.');
-    assert.equal((await get('SELECT COUNT(*) AS total FROM auditoria_operacoes')).total, 1);
+    assert.equal((await get("SELECT COUNT(*) AS total FROM auditoria_operacoes WHERE acao='VENDA'")).total, 1);
     const management = await request('/api/vendas-gestao', admin);
     assert.equal(management.resumo.total, 20);
-    const closed = await request(`/api/caixas/${opened.sessao.id}/fechar`, cashier, 'POST', { valorContado: 50 });
+    const closed = await request(`/api/caixas/${opened.sessao.id}/fechar`, cashier, 'POST', { valorContado: 50, operador:'Operador Teste', conferidos:{PIX:20} });
     assert.equal(closed.resumo.totalVendas, 20);
     assert.equal(closed.sessao.diferenca, 0, 'Venda em PIX não aumenta o dinheiro esperado no caixa.');
   });
@@ -149,7 +150,7 @@ test('instalação nova e fluxos operacionais', { timeout: 60000 }, async t => {
     assert.equal((await request('/api/fechamento-diario?data=2026-10-14', cashier)).fechamento.totalInformado, 30);
     await request('/api/fechamento-diario', cashier, 'PUT', { ...closing, dinheiro: 15, motivoAlteracao: 'Conferência corrigida' });
     assert.equal((await request('/api/fechamento-diario?data=2026-10-14', cashier)).fechamento.totalInformado, 35);
-    assert.equal((await get('SELECT COUNT(*) AS total FROM fechamentos_diarios_historico')).total, 2);
+    assert.equal((await get("SELECT COUNT(*) AS total FROM fechamentos_diarios_historico WHERE fechamento_id=(SELECT id FROM fechamentos_diarios WHERE data_referencia='2026-10-14')")).total, 2);
   });
 
   await t.test('conferência da Matriz calcula faturamento e recupera os detalhes auditados', async () => {

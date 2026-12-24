@@ -65,6 +65,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   const hash = await bcrypt.hash(password, 4);
   await run('INSERT INTO usuarios (nome,email,senha,perfil) VALUES (?,?,?,?)', ['Administradora', 'admin@caixas.test', hash, 'ADMINISTRADOR']);
   const admin = (await request('/api/auth/login', null, 'POST', { email: 'admin@caixas.test', senha: password })).token;
+  await request('/api/caixas/operadores', admin, 'PUT', {lojaId:1, nomes:['Operador Um','Operador Dois']});
   const store2 = await run("INSERT INTO lojas (empresa_id,nome,codigo,tipo) VALUES (1,'Bairro','BAIRRO','FILIAL')");
   const local2 = await run("INSERT INTO locais_estoque (loja_id,nome,tipo,permite_venda) VALUES (?,'Balcão','VENDA',1)", [store2]);
   const role = await run('INSERT INTO papeis_acesso (nome,permissoes,sistema,acesso_todas_lojas) VALUES (?,?,0,0)', ['Atendimento', JSON.stringify(['pdv'])]);
@@ -86,7 +87,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   await run('INSERT INTO estoque_saldos (produto_id,loja_id,local_id,quantidade,custo_medio) VALUES (?,?,?,7,5)', [productId, store2, local2]);
   const exclusive = await run("INSERT INTO produtos (ean,nome,preco_venda) VALUES ('7890000000099','Exclusivo Bairro',7)");
   await run('INSERT INTO produtos_lojas (produto_id,loja_id,preco_venda) VALUES (?,?,7)', [exclusive, store2]);
-  const sale = (quantidade, forma, price = 10) => ({ itens: [{ produtoId: productId, quantidade }], pagamentos: [{ forma, valor: quantidade * price }] });
+  const sale = (quantidade, forma, price = 10) => ({ operador:'Operador Um', itens: [{ produtoId: productId, quantidade }], pagamentos: [{ forma, valor: quantidade * price }] });
 
   await t.test('exige abertura e valida mercado, local e saldo inicial', async () => {
     await request('/api/vendas', cashier.token, 'POST', sale(1, 'PIX'), 400);
@@ -102,7 +103,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   });
   let session, supervisorSession;
   await t.test('abertura identifica operador e impede duas sessões concorrentes', async () => {
-    session = (await request('/api/caixas/abrir', cashier.token, 'POST', { lojaId: 1, localId: 1, saldoInicial: 100, observacao: 'Fundo inicial' }, 201)).sessao;
+    session = (await request('/api/caixas/abrir', cashier.token, 'POST', { lojaId: 1, localId: 1, saldoInicial: 100, operador:'Operador Um', observacao: 'Fundo inicial' }, 201)).sessao;
     assert.equal(session.usuarioId, cashier.id); assert.equal(session.usuarioNome, 'ana'); assert.equal(session.lojaNome, 'Matriz');
     const payload = { lojaId: store2, localId: local2, saldoInicial: 50 };
     const responses = await Promise.all([0,1].map(() => fetch(base + '/api/caixas/abrir', { method: 'POST', headers: { Authorization: `Bearer ${supervisor.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })));
@@ -113,12 +114,13 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   });
   await t.test('busca progressiva filtra catálogo, preço e saldo por mercado', async () => {
     const list = await request('/api/vendas/pdv/pesquisar?q=7890', cashier.token);
-    assert.deepEqual(list.produtos.map(p => p.id), [productId]);
-    assert.equal(list.produtos[0].precoVenda, 10); assert.equal(list.produtos[0].quantidadeDisponivel, 20);
+    assert.deepEqual(new Set(list.produtos.map(p => p.id)), new Set([productId,exclusive]));
+    assert.equal(list.produtos.find(p=>p.id===exclusive).precoVenda,0);
+    assert.equal(list.produtos.find(p=>p.id===productId).precoVenda,10); assert.equal(list.produtos.find(p=>p.id===productId).quantidadeDisponivel,20);
     assert.equal((await request('/api/vendas/pdv/pesquisar?q=Caf', cashier.token)).produtos[0].id, productId);
     assert.equal((await request('/api/vendas/pdv/pesquisar?q=7890', supervisor.token)).produtos.length, 2);
     assert.equal((await request('/api/vendas/pdv/produto/7890000000001', supervisor.token)).produto.precoVenda, 15);
-    await request('/api/vendas/pdv/produto/789000000000', cashier.token, 'GET', undefined, 400);
+    assert.equal((await request('/api/vendas/pdv/produto/789000000000', cashier.token)).produto.id,0);
     await request(`/api/vendas/pdv/pesquisar?q=7890&lojaId=${store2}&localId=${local2}`, cashier.token, 'GET', undefined, [400,403]);
   });
   let cashSaleId;
@@ -165,10 +167,28 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request('/api/vendas/pdv/pesquisar?q=7890', salesManager.token, 'GET', undefined, 403);
     await request('/api/vendas', salesManager.token, 'POST', sale(1, 'PIX'), 403);
   });
+  await t.test('configuração privada, troca de operador, cadastro e movimentações', async () => {
+    await request('/api/caixas/operadores', cashier.token, 'PUT', {lojaId:1,nomes:['Não autorizado']},400);
+    await request(`/api/caixas/${session.id}/operador`, cashier.token, 'POST', {operador:'Inválido'},400);
+    await request(`/api/caixas/${session.id}/operador`, cashier.token, 'POST', {operador:'Operador Dois'});
+    await request('/api/vendas', cashier.token,'POST',sale(1,'PIX'),400);
+    await request(`/api/caixas/${session.id}/operador`, cashier.token, 'POST', {operador:'Operador Um'});
+    const consulta = await request('/api/vendas/pdv/consulta-ean/123',cashier.token);
+    assert.equal(consulta.nome,null);
+    const known = await request('/api/vendas/pdv/consulta-ean/7890000000099',cashier.token);
+    assert.equal(known.origem,'catalogo');
+    const cadastro=await request('/api/vendas/pdv/cadastro-rapido',cashier.token,'POST',{ean:'7890000000099',precoVenda:8,operador:'Operador Um'});
+    assert.equal(cadastro.produto.precoVenda,8);
+    assert.equal((await get('SELECT preco_venda FROM produtos_lojas WHERE produto_id=? AND loja_id=?',[exclusive,store2])).preco_venda,7);
+    await request('/api/vendas/pdv/cadastro-rapido',cashier.token,'POST',{ean:'7890000000099',precoVenda:9,operador:'Operador Um'},400);
+    for (const tipo of ['SUPRIMENTO','TROCA','SANGRIA']) await request(`/api/caixas/${session.id}/movimentar`,cashier.token,'POST',{tipo,valor:5,motivo:'Teste',operador:'Operador Um'});
+    const r=(await request(`/api/caixas/${session.id}`,cashier.token)).resumo;
+    assert.equal(r.valorEsperado,120);assert.equal(r.movimentos.length,3);
+  });
   await t.test('fechamento guarda contagem, diferença, pagamentos e identidade; bloqueia reuso', async () => {
     for (const valorContado of [-1, '', true]) await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado }, 400);
-    const closed = await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado: 117, observacao: 'Conferência final' });
-    assert.equal(closed.sessao.status, 'FECHADO'); assert.equal(closed.sessao.valorEsperado, 120); assert.equal(closed.sessao.diferenca, -3);
+    const closed = await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado: 117, operador:'Operador Um', conferidos:{PIX:10}, observacao: 'Conferência final' });
+    assert.equal(closed.sessao.status, 'FECHADO'); assert.equal(closed.fechamentoDiario.totalInformado,30); assert.equal(closed.sessao.valorEsperado, 120); assert.equal(closed.sessao.diferenca, -3);
     assert.equal(closed.sessao.fechadoPorId, cashier.id); assert.ok(closed.sessao.fechadoEm);
     assert.deepEqual(closed.resumo.porForma, [{ formaPagamento: 'DINHEIRO', total: 20 }, { formaPagamento: 'PIX', total: 10 }]);
     await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado: 120 }, 400);
@@ -181,6 +201,29 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.equal(history.sessao.usuarioNome, 'ana'); assert.equal(history.resumo.valorEsperado, 120);
     const snapshot = JSON.parse((await get('SELECT resumo_json FROM caixas_sessoes WHERE id = ?', [session.id])).resumo_json);
     assert.deepEqual(snapshot, history.resumo);
+  });
+  await t.test('cartões separados, pagamento misto e crediário sem lançamento no financeiro', async () => {
+    const financeiroRole = await run('INSERT INTO papeis_acesso (nome,permissoes,sistema,acesso_todas_lojas) VALUES (?,?,0,0)', ['Financeiro Teste',JSON.stringify(['financeiro','contas'])]);
+    const financeiro = await makeUser('financeiro',financeiroRole,[1]);
+    await request('/api/caixas/contexto',financeiro.token,'GET',undefined,403);
+    await request('/api/caixas/abrir',financeiro.token,'POST',{lojaId:1,localId:1,saldoInicial:20,operador:'Operador Um'},403);
+    const financeiroAntes = (await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes;
+    const nova = (await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:5,operador:'Operador Um'},201)).sessao;
+    await request('/api/vendas',cashier.token,'POST',sale(1,'CARTAO_CREDITO'),400);
+    await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'DEBITO_LARANJA',valor:4},{forma:'CREDITO_AMARELA',valor:6}]},201);
+    const cliente=await run("INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES ('Cliente fictício','12345678901','41999999999',100)");
+    await run('INSERT INTO clientes_lojas(cliente_id,loja_id) VALUES (?,1)',[cliente]);
+    await request('/api/vendas',cashier.token,'POST',{...sale(1,'A_PRAZO'),cliente:{id:cliente}},201);
+    const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{valorContado:5,operador:'Operador Um',conferidos:{DEBITO_LARANJA:4,CREDITO_AMARELA:6}});
+    const fd=novoFechamento.fechamentoDiario;
+    assert.equal(fd.totalInformado,50); assert.equal(fd.aPrazo,10); assert.equal(fd.debito,4); assert.equal(fd.credito,6);
+    const doc='FECHAMENTO-DIARIO-'+fd.id;
+    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
+    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_baixas fb JOIN financeiro_lancamentos fl ON fl.id=fb.lancamento_id WHERE fl.numero_documento=?',[doc])).total,0);
+    await request('/api/financeiro/sincronizar-fechamentos',admin,'POST',{lojaId:1});
+    assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
+    assert.equal((await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes, financeiroAntes);
+    await request('/api/fechamento-diario',admin,'PUT',{lojaId:1,dataReferencia:fd.dataReferencia,dinheiro:99,motivoAlteracao:'Tentativa de sobrescrever PDV'},400);
   });
   await t.test('venda e fechamento concorrentes não deixam venda registrada depois do saldo final', async () => {
     const [sold, closed] = await Promise.all([
@@ -211,4 +254,19 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.deepEqual((await request('/api/caixas', owner.token)).sessoes, []);
     await request(`/api/caixas/${opened.id}`, owner.token, 'GET', undefined, 404);
   });
+  await t.test('caixa legado sem vendas e com fechamento manual não duplica histórico nem impede novo login', async()=>{
+    const legado=await makeUser('legado',role,[1]);
+    const id=await run("INSERT INTO caixas_sessoes(loja_id,local_id,usuario_id,loja_nome,local_nome,usuario_nome,saldo_inicial,aberto_em) VALUES (1,1,?,'Matriz','Área de Venda','Legado',0,'2026-01-05T12:00:00.000Z')",[legado.id]);
+    await request('/api/fechamento-diario',admin,'PUT',{lojaId:1,dataReferencia:'2026-01-05',dinheiro:60});
+    const ctx=await request('/api/caixas/contexto',legado.token);
+    assert.equal(ctx.sessao.legado,true);
+    const novo=(await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Um'},201)).sessao;
+    await request(`/api/caixas/${id}/operador`,legado.token,'POST',{operador:'Operador Um'});
+    await request('/api/vendas',legado.token,'POST',sale(1,'PIX'),400);
+    const closed=await request(`/api/caixas/${id}/fechar`,legado.token,'POST',{valorContado:0,operador:'Operador Um'});
+    assert.equal(closed.fechamentoDiario,null);
+    assert.equal((await get("SELECT total_informado FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia='2026-01-05'")).total_informado,60);
+    await request(`/api/caixas/${novo.id}/fechar`,cashier.token,'POST',{valorContado:0,operador:'Operador Um'});
+  });
+
 });

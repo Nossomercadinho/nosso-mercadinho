@@ -144,4 +144,22 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal((await request('/produtos',loja2)).produtos.find(p=>p.id===product.id).estoque,9);
     assert.equal((await request('/nfe',1)).notas.length,0);assert.equal((await request('/nfe',loja2)).notas[0].status,'EFETIVADA');
   });
+  await t.test('PDV Matriz no PostgreSQL: cadastro local, operador, cartão e fechamento sem lançamento financeiro',async()=>{
+    await request('/caixas/operadores',1,'PUT',{lojaId:1,nomes:['Operador PG']});
+    const opened=(await request('/caixas/abrir',1,'POST',{lojaId:1,localId:1,saldoInicial:50,operador:'Operador PG'},201)).sessao;
+    const antes=(await request('/vendas/pdv/produto/7899871230001',1)).produto;
+    assert.equal(antes.precoVenda,0);
+    const vinculo=(await request('/vendas/pdv/cadastro-rapido',1,'POST',{ean:antes.ean,precoVenda:12,precoCusto:5,operador:'Operador PG'})).produto;
+    assert.equal(vinculo.precoVenda,12);
+    await request(`/caixas/${opened.id}/movimentar`,1,'POST',{tipo:'SANGRIA',valor:10,motivo:'Teste PostgreSQL',operador:'Operador PG'});
+    await request('/vendas',1,'POST',{operador:'Operador PG',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},201);
+    const closed=await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'Operador PG',conferidos:{CREDITO_LARANJA:10}});
+    assert.equal(closed.resumo.valorEsperado,42);
+    assert.equal(closed.fechamentoDiario.totalInformado,12);
+    assert.equal((await db.query('SELECT preco_venda FROM produtos_lojas WHERE produto_id=$1 AND loja_id=$2',[vinculo.id,loja2])).rows[0].preco_venda,10);
+    assert.equal((await db.query('SELECT id FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rowCount,0);
+    await request('/financeiro/sincronizar-fechamentos',1,'POST',{lojaId:1});
+    assert.equal((await db.query('SELECT id FROM financeiro_lancamentos WHERE numero_documento=$1',['FECHAMENTO-DIARIO-'+closed.fechamentoDiario.id])).rowCount,0);
+  });
+
 });

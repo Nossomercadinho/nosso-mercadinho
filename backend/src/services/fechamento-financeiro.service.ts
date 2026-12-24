@@ -1,3 +1,4 @@
+import { ORIGEM_FECHAMENTO_PDV } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { transacaoCaixa } from './caixas.service';
 import { escopoLojaSql } from './escopo-lojas.service';
@@ -29,6 +30,8 @@ export async function integrarFechamentoFinanceiro(fechamento: any, usuarioId?: 
       [fechamento.id, fechamento.lojaId]);
     if (!atual) throw new Error('Fechamento não encontrado nesta unidade.');
     fechamento = atual;
+    // Fechamentos gerados pelo PDV são operacionais, inclusive em sincronizações posteriores.
+    if (String(fechamento.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV)) return { estado: 'sem-valor', lancamentoId: null };
     const loja = await get('SELECT id, empresa_id, nome, tipo FROM lojas WHERE id = ?', [fechamento.lojaId]);
     if (!loja) throw new Error('Unidade do fechamento não encontrada.');
     const total = Math.round(Number(fechamento.totalInformado) * 100) / 100;
@@ -92,7 +95,7 @@ export async function sincronizarFechamentosFinanceiro(lojaId: number, usuarioId
   // Uma unidade por chamada: não permite que o navegador amplie o escopo da sessão.
   const fechamentos = await all(`SELECT id, loja_id AS lojaId, data_referencia AS dataReferencia,
     total_informado AS totalInformado, usuario_id AS usuarioId, observacao
-    FROM fechamentos_diarios WHERE loja_id = ? AND ${escopoLojaSql('loja_id')} ORDER BY id`, [lojaId]);
+    FROM fechamentos_diarios WHERE loja_id = ? AND COALESCE(observacao, '') NOT LIKE '[PDV-AUTOMATICO]%' AND ${escopoLojaSql('loja_id')} ORDER BY id`, [lojaId]);
   const resultado = { criados: 0, atualizados: 0, existentes: 0, semValor: 0, conflitos: [] as any[] };
   for (const fechamento of fechamentos) {
     const integrado = await integrarFechamentoFinanceiro(fechamento, usuarioId);

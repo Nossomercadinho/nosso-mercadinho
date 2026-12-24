@@ -271,8 +271,7 @@ export default function Vendas() {
     return (resumo.porForma || [])
       .filter(
         (item: any) =>
-          String(item.formaPagamento).toUpperCase().replace("CARTAO_", "") ===
-          nome,
+          String(item.formaPagamento).toUpperCase().replace("CARTAO_", "") === nome || String(item.formaPagamento).toUpperCase().startsWith(nome + "_"),
       )
       .reduce((sum: number, item: any) => sum + Number(item.total || 0), 0);
   }
@@ -720,7 +719,7 @@ export default function Vendas() {
                       <option value="PIX">PIX</option>
                       <option value="DINHEIRO">Dinheiro</option>
                       <option value="CARTAO_DEBITO">Débito</option>
-                      <option value="CARTAO_CREDITO">Crédito</option>
+                      <option value="CARTAO_CREDITO">Crédito (legado)</option><option value="DEBITO_LARANJA">Laranja · Débito</option><option value="CREDITO_LARANJA">Laranja · Crédito</option><option value="DEBITO_AMARELA">Amarela · Débito</option><option value="CREDITO_AMARELA">Amarela · Crédito</option><option value="VALE_ALIMENTACAO">Vale-alimentação</option>
                       <option value="A_PRAZO">A Prazo</option>
                     </select>
                   </label>

@@ -2116,6 +2116,7 @@ export async function obterResumoFinanceiro(
     SELECT COALESCE(SUM(f.total_informado), 0) AS total
     FROM fechamentos_diarios f
     WHERE f.data_referencia BETWEEN ? AND ?
+      AND COALESCE(f.observacao, '') NOT LIKE '[PDV-AUTOMATICO]%'
       AND ${escopoLojaSql('f.loja_id')}
       ${filtros.lojaId ? 'AND f.loja_id = ?' : ''}
       AND NOT EXISTS (

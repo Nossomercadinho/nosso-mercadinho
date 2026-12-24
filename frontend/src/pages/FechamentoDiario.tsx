@@ -35,6 +35,7 @@ export default function FechamentoDiario() {
   const [historico, setHistorico] = useState<any[]>([]);
   const [modoCaixa, setModoCaixa] = useState(false);
   const matriz = lojaAtiva?.tipo === 'MATRIZ';
+  const automatico = String(form.observacao || '').startsWith('[PDV-AUTOMATICO]');
   const [jaExiste, setJaExiste] = useState(false);
   const [erro, setErro] = useState('');
   const [mensagem, setMensagem] = useState('');
@@ -221,7 +222,8 @@ export default function FechamentoDiario() {
             }} style={{display:'block',marginTop:5,marginBottom:15}} />
           </label>
 
-          {matriz && jaExiste && !modoCaixa && <p>
+          {automatico && <p role="status"><strong>Fechamento automático do PDV.</strong> Consulte o histórico de caixas para conferir movimentações e divergências.</p>}
+          {matriz && jaExiste && !modoCaixa && !automatico && <p>
             Fechamento antigo por forma de pagamento. Os valores originais foram preservados.{' '}
             <button type="button" onClick={() => setModoCaixa(true)}>Usar conferência de caixa</button>
           </p>}
@@ -237,7 +239,7 @@ export default function FechamentoDiario() {
             ]).map(([campo,nome]) => (
               <label key={campo}>{nome}
                 <input aria-label={nome} type="number" min="0" step="0.01"
-                  value={form[campo]}
+                  value={form[campo]} readOnly={automatico}
                   onChange={(e)=>mudar(campo,e.target.value)}
                   placeholder="0,00"
                   style={{display:'block',width:'100%',boxSizing:'border-box',marginTop:5}} />
@@ -250,12 +252,12 @@ export default function FechamentoDiario() {
               <small>Dinheiro apurado: caixa final − caixa inicial + retiradas</small>
               <strong style={{display:'block',margin:'5px 0 12px'}}>{moeda(dinheiroApurado)}</strong>
             </>}
-            <small>{!matriz ? 'Faturamento diário: maquininhas' : modoCaixa ? 'Faturamento diário: dinheiro apurado + Itaú + PagBank' : 'Total informado manualmente'}</small>
+            <small>{!matriz ? 'Faturamento diário: maquininhas' : modoCaixa ? 'Faturamento diário: dinheiro apurado + Itaú + PagBank' : automatico ? 'Total de vendas do PDV' : 'Total informado manualmente'}</small>
             <strong style={{display:'block',fontSize:28,marginTop:5}}>{moeda(total)}</strong>
           </div>
 
           <label style={{display:'block',marginTop:15}}>Executor responsável
-            <select value={form.executorId} onChange={(e)=>mudar('executorId',e.target.value)}
+            <select disabled={automatico} value={form.executorId} onChange={(e)=>mudar('executorId',e.target.value)}
               style={{display:'block',width:'100%',marginTop:5,padding:8}}>
               <option value="">Selecione</option>
               {executores.map(e => <option key={e.id} value={e.id}>{e.codigo} - {e.nome}</option>)}
@@ -263,18 +265,18 @@ export default function FechamentoDiario() {
           </label>
 
           <label style={{display:'block',marginTop:15}}>Observações
-            <textarea value={form.observacao} onChange={(e)=>mudar('observacao',e.target.value)}
+            <textarea readOnly={automatico} value={form.observacao} onChange={(e)=>mudar('observacao',e.target.value)}
               style={{display:'block',width:'100%',minHeight:80,boxSizing:'border-box',marginTop:5}} />
           </label>
 
-          <button className="module-save" type="button" onClick={salvar} disabled={salvando || carregandoData}
+          <button className="module-save" type="button" onClick={salvar} disabled={salvando || carregandoData || automatico}
             style={{width:'100%',marginTop:16,padding:11}}>
-            {salvando ? 'Salvando...' : carregandoData ? 'Carregando...' : jaExiste ? 'Salvar alteração' : 'Salvar fechamento'}
+            {automatico ? 'Registrado pelo PDV' : salvando ? 'Salvando...' : carregandoData ? 'Carregando...' : jaExiste ? 'Salvar alteração' : 'Salvar fechamento'}
           </button>
 
           <small style={{display:'block',marginTop:10,color:'#737373'}}>
             {modoCaixa && 'O caixa final não é somado integralmente. As retiradas recompõem o dinheiro das vendas. Informe nas maquininhas os totais dos recebimentos, sem repetir valores. '}
-            O faturamento salvo gera automaticamente uma entrada recebida no Financeiro e compõe as Entradas do mês na Visão Geral. Este lançamento não importa valores da aba Vendas e não altera o Valor do Caixa.
+            {automatico ? 'Registro operacional do PDV: não gera lançamento no Financeiro nem altera o histórico mensal financeiro. As divergências ficam no Histórico de caixas.' : 'O faturamento salvo gera automaticamente uma entrada recebida no Financeiro e compõe as Entradas do mês na Visão Geral. Este lançamento não importa valores da aba Vendas e não altera o Valor do Caixa.'}
           </small>
         </section>
 

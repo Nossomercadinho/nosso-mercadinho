@@ -159,8 +159,9 @@ test('mercado ativo isola clientes, fornecedores, financeiro e NF-e mesmo para a
     assert.equal((await request('/financeiro/resumo?consolidado=1&lojaId=1',store2)).resumo.aPagar,10, 'O filtro do painel não modifica a unidade operacional.');
   });
   await t.test('venda a prazo e estoque seguem a sessão do caixa mesmo com outro mercado no header',async()=>{
-    const session=(await request('/caixas/abrir',store2,'POST',{lojaId:1,localId:1,saldoInicial:0},201)).sessao;
-    const payload={itens:[{produtoId:productCommon,quantidade:1}],pagamentos:[{forma:'A_PRAZO',valor:10}],cliente:{id:only2.id,nome:only2.nome,cpf:only2.cpf,telefone:only2.telefone}};
+    await request('/caixas/operadores',1,'PUT',{lojaId:1,nomes:['Operador Teste']});
+    const session=(await request('/caixas/abrir',store2,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Teste'},201)).sessao;
+    const payload={operador:'Operador Teste',itens:[{produtoId:productCommon,quantidade:1}],pagamentos:[{forma:'A_PRAZO',valor:10}],cliente:{id:only2.id,nome:only2.nome,cpf:only2.cpf,telefone:only2.telefone}};
     await request('/vendas',store2,'POST',payload,400);
     await request('/vendas',store2,'POST',{...payload,cliente:{id:customer.id,nome:customer.nome,cpf:customer.cpf,telefone:customer.telefone}},201);
     assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND loja_id=1',[productCommon])).quantidade,-1);
@@ -169,7 +170,7 @@ test('mercado ativo isola clientes, fornecedores, financeiro e NF-e mesmo para a
     const active2=(await request('/clientes-prazo',store2)).clientes.find(c=>c.id===customer.id);
     assert.equal(active1.saldoDevedor,10);assert.equal(active2.saldoDevedor,0);
     assert.equal(active1.limiteDisponivel,490);assert.equal(active2.limiteDisponivel,490);
-    await request(`/caixas/${session.id}/fechar`,store2,'POST',{valorContado:0});
+    await request(`/caixas/${session.id}/fechar`,store2,'POST',{valorContado:0,operador:'Operador Teste'});
   });
   await t.test('NF-e associa fornecedor somente à ativa e movimentos ficam no destino da nota',async()=>{
     const product=await run("INSERT INTO produtos(ean,nome,preco_venda,preco_custo) VALUES('7899870000002','Produto NF',10,4)");

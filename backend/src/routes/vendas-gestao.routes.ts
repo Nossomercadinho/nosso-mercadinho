@@ -4,6 +4,7 @@ import {
   autorizarModulo,
 } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida, UsuarioAcesso } from '../services/acessos.service';
+import { FORMAS_PDV } from '../domain/pdv-operacao';
 import { garantirEstruturaCaixas, transacaoCaixa } from '../services/caixas.service';
 import { normalizarFormaPagamento } from '../services/vendas.service';
 
@@ -481,7 +482,7 @@ router.put(
     if (!itensEntrada.length) {
       return res.status(400).json({ sucesso: false, erro: 'A venda precisa ter itens.' });
     }
-    if (!['DINHEIRO','PIX','DEBITO','CREDITO','A_PRAZO'].includes(formaPagamento)) {
+    if (!FORMAS_PDV.includes(formaPagamento)) {
       return res.status(400).json({ sucesso: false, erro: 'Informe a forma de pagamento.' });
     }
 
