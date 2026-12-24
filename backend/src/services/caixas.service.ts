@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv } from '../domain/pdv-operacao';
+import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente } from '../domain/pdv-operacao';
 import { buscarFechamento, salvarFechamento } from './fechamento-diario.service';
 import { UsuarioAcesso, lojaPermitida, listarLojasPermitidas, obterUsuarioAcesso } from './acessos.service';
 
@@ -128,6 +128,35 @@ async function auditarCaixa(usuario: UsuarioAcesso, id: number, acao: string, de
   const executor = await obterExecutorUsuario(usuario);
   await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV',?,'caixas_sessoes',?,?)", [executor.id, usuario.id, acao, id, descricao]);
 }
+async function ultimaConferencia(id: number) {
+  const r = await get<any>("SELECT descricao FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFERENCIA_PROGRAMADA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id DESC LIMIT 1", [id]);
+  return r ? JSON.parse(r.descricao) : null;
+}
+export async function conferenciaPendente(id: number, abertoEm: string) {
+  return horarioConferenciaPendente(abertoEm, await ultimaConferencia(id));
+}
+export async function exigirConferenciaEmDia(id: number, abertoEm: string) {
+  const pendente = await conferenciaPendente(id, abertoEm);
+  if (pendente) throw new Error('Confirmação obrigatória das ' + pendente.horario + '. Confirme quem está operando antes de continuar.');
+}
+export async function statusConferencia(usuario: UsuarioAcesso, id: number) {
+  const sessao = await obterSessaoAberta(usuario.id);
+  if (!sessao || Number(sessao.id) !== id || !lojaPermitida(usuario, Number(sessao.lojaId)) || !await matriz(Number(sessao.lojaId))) throw new Error('Caixa não disponível.');
+  return { pendente: await conferenciaPendente(id, sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv() };
+}
+export async function conferirCaixaProgramado(usuario: UsuarioAcesso, id: number, dados: any) {
+  return transacaoCaixa(async () => {
+    const sessao = await obterSessaoAberta(usuario.id);
+    if (!sessao || Number(sessao.id) !== id || !lojaPermitida(usuario, Number(sessao.lojaId)) || !await matriz(Number(sessao.lojaId)) || !await caixaNovoPdv(id)) throw new Error('Caixa inválido.');
+    const pendente = await conferenciaPendente(id,sessao.abertoEm);
+    if (!pendente) throw new Error('Não existe confirmação obrigatória pendente. Atualize a tela.');
+    if (dados.dia !== pendente.dia || dados.horario !== pendente.horario) throw new Error('O horário da confirmação mudou. Atualize a tela.');
+    const operador = operadorValido(dados.operador, await operadoresMatriz(Number(sessao.lojaId)));
+    await auditarCaixa(usuario,id,'OPERADOR_CAIXA',operador);
+    await auditarCaixa(usuario,id,'CONFERENCIA_PROGRAMADA',JSON.stringify({...pendente,operador}));
+    return { sessao: await comResumo(sessao), conferido: pendente };
+  });
+}
 export async function selecionarOperadorCaixa(usuario: UsuarioAcesso, id: number, operador: unknown) {
   return transacaoCaixa(async () => {
     const sessao = await obterSessaoAberta(usuario.id);
@@ -149,6 +178,7 @@ export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
     if (!await caixaNovoPdv(sessao.id)) throw new Error('Caixa anterior à implantação. Encerre-o sem gerar novo fechamento diário.');
     if (diaPdv(sessao.abertoEm) !== diaPdv()) throw new Error('O caixa é de outro dia. Encerre-o antes de vender.');
     operadorValido(await operadorSessao(sessao.id));
+    await exigirConferenciaEmDia(sessao.id, sessao.abertoEm);
   }
   return { ...sessao, matriz: ehMatriz };
 }
@@ -179,7 +209,8 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 }
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
-  return { ...sessao, operador: await operadorSessao(sessao.id), matriz: await matriz(Number(sessao.lojaId)), legado: await matriz(Number(sessao.lojaId)) && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
+  const ehMatriz = await matriz(Number(sessao.lojaId));
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, legado: await matriz(Number(sessao.lojaId)) && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -227,7 +258,8 @@ export async function detalheSessaoCaixa(usuario: UsuarioAcesso, id: number) {
   if (!sessao || !await podeLerSessao(usuario, sessao)) throw new Error('Caixa não encontrado ou sem permissão para consulta.');
   const resumo = await resumoSessao(sessao);
   const operadoresHistorico = await all<any>("SELECT descricao AS operador,usuario_sessao_id AS usuarioId,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='OPERADOR_CAIXA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
-  return { sessao: await comResumo(sessao), resumo, operadoresHistorico };
+  const conferencias = await all<any>("SELECT descricao, usuario_sessao_id AS usuarioId, criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFERENCIA_PROGRAMADA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
+  return { sessao: await comResumo(sessao), resumo, operadoresHistorico, conferencias: conferencias.map(r=>({...JSON.parse(r.descricao),usuarioId:r.usuarioId,data:r.data})) };
 }
 function moedaValida(valor: unknown, nome: string) {
   if ((typeof valor !== 'number' && typeof valor !== 'string') || String(valor).trim() === '') throw new Error(`Informe ${nome}.`);

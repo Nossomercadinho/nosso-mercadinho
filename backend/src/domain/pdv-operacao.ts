@@ -20,3 +20,14 @@ export function somarFormas(formas: { formaPagamento: string; total: number }[])
   }
   return Object.fromEntries(Object.entries(valores).map(([k,v]) => [k,v / 100])) as typeof valores;
 }
+
+export const HORARIOS_CONFERENCIA_PDV = ['09:00', '13:00', '14:00', '18:00', '19:00'];
+const relogioPdv = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export function horarioConferenciaPendente(abertoEm: string, ultimo: { dia: string; horario: string } | null, agora = new Date()) {
+  const aberto = new Date(abertoEm);
+  const dia = diaPdv(agora);
+  if (!Number.isFinite(aberto.getTime()) || diaPdv(aberto) !== dia) return null;
+  const hora = relogioPdv.format(agora), horaAbertura = relogioPdv.format(aberto);
+  const horario = [...HORARIOS_CONFERENCIA_PDV].reverse().find(h => h <= hora && h > horaAbertura);
+  return horario && !(ultimo?.dia === dia && ultimo.horario >= horario) ? { dia, horario } : null;
+}

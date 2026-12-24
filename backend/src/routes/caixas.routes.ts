@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso } from '../services/acessos.service';
-import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores } from '../services/caixas.service';
+import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores, statusConferencia, conferirCaixaProgramado } from '../services/caixas.service';
 
 const router = Router();
 router.use(autorizarModulo('pdv', 'caixas'));
@@ -28,6 +28,14 @@ router.get('/', async (req: RequestAutenticada, res) => {
 router.post('/abrir', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try { res.status(201).json({ sucesso: true, sessao: await abrirCaixa(await usuario(req), req.body || {}) }); }
   catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.get('/:id/conferencia', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try { res.json({sucesso:true,...await statusConferencia(await usuario(req),Number(req.params.id))}); }
+  catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
+});
+router.post('/:id/conferencia', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try { res.json({sucesso:true,...await conferirCaixaProgramado(await usuario(req),Number(req.params.id),req.body||{})}); }
+  catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.post('/:id/operador', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try { res.json({ sucesso: true, sessao: await selecionarOperadorCaixa(await usuario(req), Number(req.params.id), req.body?.operador) }); }

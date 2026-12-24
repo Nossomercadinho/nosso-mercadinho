@@ -9,6 +9,7 @@ import { useLoja } from '../contexts/LojaContext';
 
 type Sessao = { id: number; lojaId: number; lojaNome: string; localId: number; localNome: string; usuarioId: number; usuarioNome: string; operador?: string; abertoEm: string; fechadoEm: string | null; status: 'ABERTO' | 'FECHADO'; saldoInicial: number; valorContado: number | null; valorEsperado: number; diferenca: number | null; quantidadeVendas: number; totalVendas: number; observacaoAbertura?: string | null; observacaoFechamento?: string | null; fechadoPorNome?: string | null };
 type Resumo = { quantidadeVendas: number; totalVendas: number; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[]; movimentos?: {tipo:string;valor:number;motivo:string;operador:string;data:string;usuarioId:number}[]; conferidos?: Record<string,number> };
+type ConferenciaEvento = {dia:string;horario:string;operador:string;usuarioId:number;data:string};
 type OperadorEvento = {operador:string;usuarioId:number;data:string};
 type Loja = { id: number; nome: string };
 const moeda = (valor: number | null | undefined) => valor == null ? '—' : Number(valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -41,7 +42,7 @@ export default function HistoricoCaixas() {
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const [detalheId, setDetalheId] = useState<number | null>(null);
-  const [detalhe, setDetalhe] = useState<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[] } | null>(null);
+  const [detalhe, setDetalhe] = useState<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[]; conferencias?: ConferenciaEvento[] } | null>(null);
   const [erroDetalhe, setErroDetalhe] = useState('');
   const [atualizacao, setAtualizacao] = useState(0);
 
@@ -67,7 +68,7 @@ export default function HistoricoCaixas() {
     setDetalhe(null); setErroDetalhe('');
     if (detalheId === null) return;
     const controller = new AbortController();
-    buscar<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[] }>(`/${detalheId}`, controller.signal).then(setDetalhe).catch((error) => { if (!controller.signal.aborted) setErroDetalhe(error instanceof Error ? error.message : 'Falha ao carregar detalhes.'); });
+    buscar<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[]; conferencias?: ConferenciaEvento[] }>(`/${detalheId}`, controller.signal).then(setDetalhe).catch((error) => { if (!controller.signal.aborted) setErroDetalhe(error instanceof Error ? error.message : 'Falha ao carregar detalhes.'); });
     return () => controller.abort();
   }, [detalheId]);
 
@@ -107,6 +108,7 @@ export default function HistoricoCaixas() {
         <dl className="cash-detail-payment">{detalhe.resumo.porForma.map((pagamento) => <div key={pagamento.formaPagamento}><dt>{({ DINHEIRO: 'Dinheiro', PIX: 'Pix', DEBITO: 'Débito', CREDITO: 'Crédito', A_PRAZO: 'A prazo' } as Record<string, string>)[pagamento.formaPagamento] || pagamento.formaPagamento}</dt><dd>{moeda(pagamento.total)}{detalhe.resumo.conferidos?.[pagamento.formaPagamento] !== undefined && <small style={{display:"block"}}>Conferido: {moeda(detalhe.resumo.conferidos[pagamento.formaPagamento])} · Dif.: {moeda(detalhe.resumo.conferidos[pagamento.formaPagamento]-pagamento.total)}</small>}</dd></div>)}</dl>
         <div className="cash-detail-reconciliation"><h3>Conferência em dinheiro</h3><dl><div><dt>Fundo inicial</dt><dd>{moeda(detalhe.sessao.saldoInicial)}</dd></div><div><dt>Vendas em dinheiro</dt><dd>{moeda(detalhe.resumo.dinheiro)}</dd></div><div><dt>Esperado no caixa</dt><dd>{moeda(detalhe.resumo.valorEsperado)}</dd></div><div><dt>Valor contado</dt><dd>{moeda(detalhe.sessao.valorContado)}</dd></div>{detalhe.sessao.status === 'FECHADO' && <div className="cash-detail-difference"><dt>Diferença</dt><dd className={Math.abs(detalhe.sessao.diferenca || 0) < 0.005 ? 'is-balanced' : 'is-different'}>{moeda(detalhe.sessao.diferenca)}</dd></div>}</dl><p>O valor esperado soma o fundo inicial e vendas em dinheiro, acrescido de suprimentos e deduzido de sangrias/despesas. Trocas não alteram saldo.</p></div>
         {!!detalhe.operadoresHistorico?.length && <div className="cash-detail-reconciliation"><h3>Operadores do expediente</h3>{detalhe.operadoresHistorico.map((o,i)=><p key={i}>{o.operador} · {dataHora(o.data)} · Login #{o.usuarioId}</p>)}</div>}
+        {!!detalhe.conferencias?.length && <div className="cash-detail-reconciliation"><h3>Confirmações programadas de operador</h3>{detalhe.conferencias.map((c,i)=><div key={i}><strong>{c.horario} · {c.operador}</strong><small>{dataHora(c.data)} · Login #{c.usuarioId}</small></div>)}</div>}
         {!!detalhe.resumo.movimentos?.length && <div className="cash-detail-reconciliation"><h3>Movimentações</h3>{detalhe.resumo.movimentos.map((m,i)=><div key={i} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>{m.tipo} · {moeda(m.valor)}</strong><p>{m.motivo} · {m.operador} · {dataHora(m.data)}</p></div>)}</div>}
         {(detalhe.sessao.observacaoAbertura || detalhe.sessao.observacaoFechamento) && <div className="cash-detail-notes">{detalhe.sessao.observacaoAbertura && <p><strong>Observação da abertura</strong>{detalhe.sessao.observacaoAbertura}</p>}{detalhe.sessao.observacaoFechamento && <p><strong>Observação do fechamento</strong>{detalhe.sessao.observacaoFechamento}</p>}</div>}
         <div className="cash-detail-actions"><button type="button" className="secondary-button" onClick={() => setDetalheId(null)}>Fechar detalhes</button></div>
