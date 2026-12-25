@@ -749,7 +749,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             <button
               key={value}
               type="button"
-              className={`${formaPagamento === value ? "selected" : ""} ${value.endsWith("_LARANJA")?"pos-laranja":value.endsWith("_AMARELA")?"pos-amarela":""}`}
+              className={formaPagamento === value ? "selected" : ""}
+              data-forma={value}
               aria-pressed={formaPagamento === value}
               onClick={() => {
                 setFormaPagamento(value); if(value==='A_PRAZO')setPagamentosExtras([]);
