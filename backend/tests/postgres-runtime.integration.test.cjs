@@ -164,12 +164,14 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const vinculo=(await request('/vendas/pdv/cadastro-rapido',1,'POST',{ean:antes.ean,precoVenda:12,precoCusto:5,operador:'Operador PG'})).produto;
     assert.equal(vinculo.precoVenda,12);
     await request(`/caixas/${opened.id}/movimentar`,1,'POST',{tipo:'SANGRIA',valor:10,motivo:'Teste PostgreSQL',operador:'Operador PG'});
-    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},201);
+    const rejeitada=await request('/vendas',1,'POST',{operador:'Operador PG',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},400);
+    assert.match(rejeitada.erro,/laranja desabilitado/i);
+    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_AMARELA',valor:10}]},201);
     assert.ok(vendaNota.criadoEm);assert.equal(vendaNota.operador,'Operador PG');
     const vendasMatriz=await request('/vendas-gestao?dataInicio=2020-01-01&dataFim=2099-01-01',1);
     const linha=vendasMatriz.vendas.find(v=>v.id===vendaNota.vendaId);assert.equal(linha.operador,'Operador PG');assert.equal(linha.observacao,'Produto procurado no teste');
     assert.equal((await request(`/caixas/${opened.id}`,1)).vendasHistorico[0].observacao,'Produto procurado no teste');
-    const closed=await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'Operador PG',conferidos:{CREDITO_LARANJA:10}});
+    const closed=await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'Operador PG',conferidos:{CREDITO_AMARELA:10}});
     assert.equal(closed.resumo.valorEsperado,42);
     assert.equal(closed.fechamentoDiario.totalInformado,12);
     assert.equal((await db.query('SELECT preco_venda FROM produtos_lojas WHERE produto_id=$1 AND loja_id=$2',[vinculo.id,loja2])).rows[0].preco_venda,10);

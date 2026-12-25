@@ -77,7 +77,7 @@ type FormaPagamento =
   | "DINHEIRO"
   | "CARTAO_DEBITO"
   | "CARTAO_CREDITO"
-  | "A_PRAZO" | "DEBITO_LARANJA" | "CREDITO_LARANJA" | "DEBITO_AMARELA" | "CREDITO_AMARELA" | "VALE_ALIMENTACAO";
+  | "A_PRAZO" | "DEBITO_LARANJA" | "DEBITO_AMARELA" | "CREDITO_AMARELA" | "VALE_ALIMENTACAO";
 
 function moeda(valor: number | null | undefined) {
   return Number(valor || 0).toLocaleString("pt-BR", {
@@ -727,12 +727,18 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const formas: [FormaPagamento,string,'transfer'|'wallet'|'receipt'|'users'][] = [
     ['PIX','Pix','transfer'], ['DINHEIRO','Dinheiro','wallet'],
     ...(sessao?.matriz ? [
-      ['DEBITO_LARANJA','Laranja · Débito','receipt'],['CREDITO_LARANJA','Laranja · Crédito','receipt'],
+      ['DEBITO_LARANJA','Laranja · Débito','receipt'],
       ['DEBITO_AMARELA','Amarela · Débito','receipt'],['CREDITO_AMARELA','Amarela · Crédito','receipt'],['VALE_ALIMENTACAO','Vale-alimentação','wallet']
     ] as [FormaPagamento,string,'receipt'|'wallet'][] : [['CARTAO_DEBITO','Débito','receipt'],['CARTAO_CREDITO','Crédito','receipt']] as [FormaPagamento,string,'receipt'][]),
     ['A_PRAZO','A prazo','users']
   ];
   const restante = Math.round((total - pagamentosExtras.reduce((s,p)=>s+numero(p.valor),0))*100)/100;
+  const notaDaVenda = (
+    <label className="pos-sale-note">Observação da venda (opcional)<textarea rows={2} maxLength={1000} value={observacaoVenda} onChange={e=>setObservacaoVenda(e.target.value)} placeholder="Ex.: cliente procurou um produto que não temos" /></label>
+  );
+  const dadosDoCaixa = (
+    <div className="pos-session-badge"><Icon name="shield" size={16} /><span className="pos-session-info"><span>Operador: <strong>{sessao?.operador || sessao?.usuarioNome}</strong></span><span>Caixa #{sessao?.id} · {sessao?.lojaNome}</span>{sessao?.abertoEm && <span>Aberto em {new Date(sessao.abertoEm).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'})}</span>}</span></div>
+  );
   const checkout = (
     <>
       <div className="pos-total">
@@ -763,6 +769,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             </button>
           ))}
         </fieldset>
+        <div className="pos-payment-details">
         {sessao?.matriz && formaPagamento !== 'A_PRAZO' && <div className="pos-mixed">
           {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label="Forma adicional" value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.filter(f=>f[0]!=='A_PRAZO').map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><input type="number" min=".01" step=".01" placeholder="Valor" value={p.valor} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor:e.target.value}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
           <button type="button" className="secondary-button" onClick={()=>setPagamentosExtras(v=>[...v,{forma:formaPagamento==='PIX'?'DINHEIRO':'PIX',valor:''}])} disabled={pagamentosExtras.length>=5}>+ Pagamento misto</button>
@@ -827,13 +834,15 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             )}
           </div>
         )}
-<label className="pos-sale-note">Observação da venda <span>opcional</span><textarea rows={2} maxLength={1000} value={observacaoVenda} onChange={e=>setObservacaoVenda(e.target.value)} placeholder="Ex.: cliente procurou um produto que não temos" /></label>
-<div className="pos-session-badge"><Icon name="shield" size={16} /><span>Atendimento por <strong>{sessao?.operador || sessao?.usuarioNome}</strong><br />Caixa #{sessao?.id} · {sessao?.lojaNome}{sessao?.abertoEm && <><br />Aberto em {new Date(sessao.abertoEm).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'})}</>}</span></div>
+        {mobile && <>{notaDaVenda}{dadosDoCaixa}</>}
         {erro && mobile && (
           <div className="pos-alert" role="alert">
             {erro}
           </div>
         )}
+        </div>
+      </div>
+      <div className="pos-checkout-actions">
         <button
           type="button"
           className="pos-charge"
@@ -1092,6 +1101,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               </span>
             </div>
           </section>
+          {!mobile && <div className="pos-sale-context">{notaDaVenda}{dadosDoCaixa}</div>}
           <div className="pos-shortcuts">
             <span>
               <kbd>F2</kbd> Buscar produto

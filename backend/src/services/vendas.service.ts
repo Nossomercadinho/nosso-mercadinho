@@ -541,6 +541,8 @@ export async function criarVenda(dados: CriarVendaPayload) {
       throw new Error('Pagamento inválido.');
     }
 
+    // Bloqueia também clientes com versão antiga ou pagamento misto, sem alterar o histórico.
+    if (pagamentos.some(p => p.forma === 'CREDITO_LARANJA')) throw new Error('Crédito da maquininha laranja desabilitado. Selecione outra forma de pagamento.');
     if (matriz && pagamentos.some(p => ['DEBITO','CREDITO'].includes(p.forma))) throw new Error('Selecione a maquininha laranja ou amarela.');
     const totalPagamentos = arredondar(
       pagamentos.reduce((soma, p) => soma + p.valor, 0)

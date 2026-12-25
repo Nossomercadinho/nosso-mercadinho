@@ -239,6 +239,12 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
       assert.equal((await get('SELECT saldo_inicial FROM caixas_sessoes WHERE id=?',[nova.id])).saldo_inicial,5);
     }
     await request('/api/vendas',cashier.token,'POST',sale(1,'CARTAO_CREDITO'),400);
+    const vendasAntesBloqueio = (await get('SELECT COUNT(*) AS total FROM vendas WHERE caixa_sessao_id=?',[nova.id])).total;
+    const rejeitada = await request('/api/vendas',cashier.token,'POST',sale(1,'CREDITO_LARANJA'),400);
+    assert.match(rejeitada.erro,/laranja desabilitado/i);
+    const rejeitadaMista = await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'PIX',valor:4},{forma:'CREDITO_LARANJA',valor:6}]},400);
+    assert.match(rejeitadaMista.erro,/laranja desabilitado/i);
+    assert.equal((await get('SELECT COUNT(*) AS total FROM vendas WHERE caixa_sessao_id=?',[nova.id])).total,vendasAntesBloqueio);
     await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'DEBITO_LARANJA',valor:4},{forma:'CREDITO_AMARELA',valor:6}]},201);
     const cliente=await run("INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES ('Cliente fictício','12345678901','41999999999',100)");
     await run('INSERT INTO clientes_lojas(cliente_id,loja_id) VALUES (?,1)',[cliente]);
