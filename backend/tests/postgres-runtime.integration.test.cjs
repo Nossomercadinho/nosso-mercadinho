@@ -163,10 +163,17 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal(antes.precoVenda,0);
     const vinculo=(await request('/vendas/pdv/cadastro-rapido',1,'POST',{ean:antes.ean,precoVenda:12,precoCusto:5,operador:'Operador PG'})).produto;
     assert.equal(vinculo.precoVenda,12);
+    const manualPayload={semCodigo:true,nome:'Pão francês sem etiqueta PG',precoVenda:12,precoCusto:4,operador:'Operador PG'};
+    const manual=(await request('/vendas/pdv/cadastro-rapido',1,'POST',manualPayload)).produto;
+    assert.match(manual.ean,/^990\d{16}$/);assert.equal(manual.precoVenda,12);
+    assert.equal((await request('/vendas/pdv/produto/'+manual.ean,1)).produto.id,manual.id);
+    assert.ok((await request('/vendas/pdv/pesquisar?q='+encodeURIComponent('Pão francês sem etiqueta PG'),1)).produtos.some(p=>p.id===manual.id));
+    await request('/vendas/pdv/cadastro-rapido',1,'POST',manualPayload,400);
+    assert.equal((await db.query('SELECT COUNT(*)::integer AS total FROM produtos_lojas WHERE produto_id=$1',[manual.id])).rows[0].total,1);
     await request(`/caixas/${opened.id}/movimentar`,1,'POST',{tipo:'SANGRIA',valor:10,motivo:'Teste PostgreSQL',operador:'Operador PG'});
     const rejeitada=await request('/vendas',1,'POST',{operador:'Operador PG',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},400);
     assert.match(rejeitada.erro,/laranja desabilitado/i);
-    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_AMARELA',valor:10}]},201);
+    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:manual.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_AMARELA',valor:10}]},201);
     assert.ok(vendaNota.criadoEm);assert.equal(vendaNota.operador,'Operador PG');
     const vendasMatriz=await request('/vendas-gestao?dataInicio=2020-01-01&dataFim=2099-01-01',1);
     const linha=vendasMatriz.vendas.find(v=>v.id===vendaNota.vendaId);assert.equal(linha.operador,'Operador PG');assert.equal(linha.observacao,'Produto procurado no teste');

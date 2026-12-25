@@ -1254,3 +1254,37 @@
   .pos .pos-body .pos-sale-context .pos-sale-note textarea { font-size: 16px; }
   .pos .pos-body .pos-charge { min-height: 54px; font-size: 21px !important; }
 }
+
+/* Cadastro sem etiqueta, acessível diretamente junto ao leitor. */
+.pos .pos-scanner-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 7px;
+}
+.pos .pos-scanner-tools > small { color: #334155; font-size: 12px; }
+.pos .pos-register-no-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 35px;
+  padding: 5px 12px;
+  color: #fff;
+  background: #1d4ed8;
+  border: 1px solid #1e40af;
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 750;
+}
+.pos .pos-register-no-code:not(:disabled):hover { background: #1e40af; }
+.pos .pos-register-no-code:disabled { background: #dbe4ee; border-color: #a0b0c2; color: #475569; }
+@media (max-width: 1150px), (max-height: 570px) {
+  .pos .pos-scanner-tools > small { display: none; }
+  .pos .pos-register-no-code { min-height: 32px; font-size: 14px; }
+}
+@media (max-width: 480px) {
+  .pos .pos-register-no-code { width: 100%; }
+}

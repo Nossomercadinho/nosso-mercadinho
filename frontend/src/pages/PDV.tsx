@@ -760,8 +760,18 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     catch(e) { setErroOperacao(e instanceof Error ? e.message : 'Não foi possível registrar.'); }
     finally { setSalvandoOperacao(false); }
   }
+  function abrirCadastroSemCodigo() {
+    if (!sessao?.matriz || finalizando || carregando || salvandoOperacao) return;
+    fecharSugestoes();
+    setRapido({id: 0, ean: '', nome: '', precoVenda: 0, quantidadeDisponivel: 0});
+    setRapidoNome(ean.trim() && !/^\d+$/.test(ean.trim()) ? ean.trim().slice(0, 200) : '');
+    setRapidoVenda('');
+    setRapidoCusto('');
+    setConsultaEan('');
+    setErroOperacao('');
+  }
   useEffect(() => {
-    if (!rapido || rapido.id) { setConsultaEan(''); return; }
+    if (!rapido || rapido.id || !rapido.ean) { setConsultaEan(''); return; }
     let ativo = true;
     const controller = new AbortController();
     setConsultaEan('buscando');
@@ -783,7 +793,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     event.preventDefault(); if (!rapido || !sessao || salvandoOperacao) return;
     setSalvandoOperacao(true); setErroOperacao('');
     try {
-      const resposta = await fetchAutenticado(`${API}/vendas/pdv/cadastro-rapido`, {method:'POST',body:JSON.stringify({ean:rapido.ean,nome:rapidoNome,precoVenda:Number(rapidoVenda),precoCusto:rapidoCusto===''?null:Number(rapidoCusto),operador:sessao.operador,lojaId,localId:sessao.localId})});
+      const resposta = await fetchAutenticado(`${API}/vendas/pdv/cadastro-rapido`, {method:'POST',body:JSON.stringify({ean:rapido.ean,semCodigo:!rapido.ean,nome:rapidoNome,precoVenda:Number(rapidoVenda),precoCusto:rapidoCusto===''?null:Number(rapidoCusto),operador:sessao.operador,lojaId,localId:sessao.localId})});
       const data=await resposta.json(); if (!resposta.ok || !data.sucesso) throw new Error(data.erro || 'Falha no cadastro.');
       setRapido(null); adicionarProdutoAoCarrinho(data.produto);
     } catch(e) {setErroOperacao(e instanceof Error ? e.message : 'Falha no cadastro.');}
@@ -1027,9 +1037,12 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                 <span>Adicionar</span>
               </button>
             </div>
-            <small>
-              Leitor de código de barras ou pesquisa por nome, marca e EAN.
-            </small>
+            <div className="pos-scanner-tools">
+              <small>Busca por código, nome ou marca.</small>
+              {sessao.matriz && <button type="button" className="pos-register-no-code" disabled={carregando || finalizando || salvandoOperacao || !localId} onClick={abrirCadastroSemCodigo}>
+                <Icon name="plus" size={20} /> Produto sem código
+              </button>}
+            </div>
             {(pesquisandoNome || resultadosBusca.length > 0) && (
               <div className="pos-search-results" id="pos-search-results" role="listbox" aria-label="Sugestões de produtos"><div className="pos-suggestions-heading"><span>{pesquisandoNome ? 'Buscando produtos' : 'Produtos encontrados'}</span><button type="button" aria-label="Fechar sugestões" onClick={fecharSugestoes}><Icon name="close" size={14} /></button></div>
                 {pesquisandoNome ? (
@@ -1049,7 +1062,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                       <span>
                         <strong>{produto.nome}</strong>
                         <small>
-                          {produto.ean} · Saldo:{" "}
+                          {/^990\d{16}$/.test(produto.ean) ? "Código interno" : produto.ean} · Saldo:{" "}
                           {numero(
                             produto.quantidadeDisponivel ??
                               produto.quantidade_disponivel,
@@ -1118,7 +1131,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                       <div className="pos-item-text">
                       <strong>{item.nome}</strong>
                       <small>
-                        {item.ean} · {item.quantidade > item.quantidadeDisponivel && <strong style={{color:'#b45309'}}>Estoque insuficiente · </strong>}{moeda(item.precoUnitario)} /{" "}
+                        {/^990\d{16}$/.test(item.ean) ? "Código interno" : item.ean} · {item.quantidade > item.quantidadeDisponivel && <strong style={{color:'#b45309'}}>Estoque insuficiente · </strong>}{moeda(item.precoUnitario)} /{" "}
                         {item.unidadeMedida || "un."}
                       </small>
                       </div>
@@ -1217,7 +1230,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
-      <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title="Cadastro rápido · Matriz" close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}><p>EAN: {rapido?.ean}</p><label>Produto<input required maxLength={200} value={rapidoNome} readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
+      <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title={rapido?.ean ? "Cadastro rápido · Matriz" : "Cadastrar produto sem código"} close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}>{rapido?.ean ? <p>EAN: {rapido.ean}</p> : <p>O sistema criará um código interno. Nas próximas vendas, basta buscar o produto pelo nome.</p>}<label>Nome do produto<input required maxLength={200} value={rapidoNome} placeholder="Ex.: Pão francês unidade" readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
       {sessao && <FechamentoCaixa open={fecharAberto} session={sessao} close={() => setFecharAberto(false)} onClosed={closed => { setFecharAberto(false); setUltimoFechamento(closed); setOperadorConfirmado(false); setOperadorEscolhido(''); limparVenda(); aplicarSessao(null); }} />}
     </div>
   );

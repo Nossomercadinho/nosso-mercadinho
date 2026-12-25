@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAuditada } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao, exigirConferenciaEmDia, exigirLoginCaixa } from './caixas.service';
@@ -371,18 +372,34 @@ export async function pesquisarProdutosPdv(
 
 export async function cadastrarPrecoPdv(lojaId: number, localId: number, dados: any, usuarioId: number, executorId: number, caixaSessaoId: number, operador: string) {
   await garantirPrecosCatalogoLoja();
-  const ean = String(dados.ean || '').trim(), nome = String(dados.nome || '').trim();
+  const semCodigo = dados.semCodigo === true;
+  let ean = String(dados.ean || '').trim();
+  const nome = String(dados.nome || '').trim().replace(/\s+/g, ' ');
   const venda = Number(dados.precoVenda), custo = dados.precoCusto === '' || dados.precoCusto == null ? null : Number(dados.precoCusto);
-  if (!/^\d{1,20}$/.test(ean) || !Number.isFinite(venda) || venda <= 0 || venda > 999999999.99 ||
-      (custo !== null && (!Number.isFinite(custo) || custo < 0 || custo > 999999999.99))) throw new Error('Informe EAN, preço de venda positivo e custo válido, se informado.');
+  if ((semCodigo ? Boolean(ean) : !/^\d{1,20}$/.test(ean)) ||
+      !Number.isFinite(venda) || arredondar(venda) <= 0 || venda > 999999999.99 ||
+      (custo !== null && (!Number.isFinite(custo) || custo < 0 || custo > 999999999.99))) throw new Error('Informe os dados do produto, preço de venda positivo e custo válido, se informado.');
+  if (semCodigo && (!nome || nome.length > 200)) throw new Error('Informe o nome do produto sem código.');
   return transacaoCaixa(async () => {
     const caixa = await get<any>("SELECT cs.aberto_em AS abertoEm, l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO'", [caixaSessaoId, usuarioId, lojaId, localId]);
     if (caixa?.tipo !== 'MATRIZ' || diaPdv(caixa.abertoEm) !== diaPdv() || operadorValido(await operadorSessao(caixaSessaoId)) !== operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
     await exigirLoginCaixa(lojaId,usuarioId);
     await exigirConferenciaEmDia(caixaSessaoId,caixa.abertoEm);
+    if (semCodigo) {
+      const repetido = await get<any>('SELECT id,ativo FROM produtos WHERE UPPER(TRIM(nome))=UPPER(?) LIMIT 1', [nome]);
+      if (repetido) throw new Error(Number(repetido.ativo) === 1
+        ? 'Já existe um produto com este nome. Busque-o pelo nome no PDV para evitar cadastro duplicado.'
+        : 'Este nome já consta em um cadastro desativado. Solicite revisão administrativa.');
+      // 19 dígitos, fora dos tamanhos de GTIN/EAN comerciais: identificador
+      // interno numérico, compatível com o catálogo e a busca já existentes.
+      do {
+        ean = '990' + String(randomInt(0, 100_000_000)).padStart(8, '0') + String(randomInt(0, 100_000_000)).padStart(8, '0');
+      } while (await get('SELECT id FROM produtos WHERE ean=?', [ean]));
+    }
     let produto = await get<any>('SELECT id,nome,ativo FROM produtos WHERE ean=?', [ean]);
     if (produto && Number(produto.ativo) !== 1) throw new Error('Produto desativado. Solicite revisão administrativa.');
     if (!produto) {
+      if (!semCodigo && /^990\d{16}$/.test(ean)) throw new Error('Código interno não encontrado. Use o cadastro de produto sem código.');
       if (!nome || nome.length > 200) throw new Error('Informe o nome do novo produto.');
       const novo = await run('INSERT INTO produtos (ean,nome,unidade_medida,preco_custo,preco_venda) VALUES (?,?,?,0,0)', [ean,nome,'UN']);
       produto = { id: novo.lastID, nome };
@@ -391,7 +408,7 @@ export async function cadastrarPrecoPdv(lojaId: number, localId: number, dados: 
     if (vinculo && Number(vinculo.preco_venda) > 0) throw new Error('Já existe preço nesta unidade. Alterações ou reativação devem ser feitas pela administração.');
     await run(`INSERT INTO produtos_lojas (produto_id,loja_id,preco_venda,preco_custo,precos_personalizados,ativo)
       VALUES (?,?,?,?,1,1) ON CONFLICT(produto_id,loja_id) DO UPDATE SET preco_venda=excluded.preco_venda,preco_custo=COALESCE(excluded.preco_custo,produtos_lojas.preco_custo),precos_personalizados=1,ativo=1,atualizado_em=CURRENT_TIMESTAMP`, [produto.id,lojaId,arredondar(venda),custo === null ? null : arredondar(custo)]);
-    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_RAPIDO','produtos',?,?)", [executorId,usuarioId,produto.id,JSON.stringify({ lojaId, caixaSessaoId, operador, precoVenda: arredondar(venda),precoCusto:custo })]);
+    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_RAPIDO','produtos',?,?)", [executorId,usuarioId,produto.id,JSON.stringify({ lojaId, caixaSessaoId, operador, precoVenda: arredondar(venda),precoCusto:custo, ...(semCodigo ? {semCodigo: true, codigoInterno: ean} : {}) })]);
     return buscarProdutoPdv(ean, lojaId, localId);
   });
 }
