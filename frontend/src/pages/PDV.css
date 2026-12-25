@@ -1066,3 +1066,185 @@
   .pos-body .pos-empty > span:first-child { display: none; }
   .pos-body .pos-scanner > small, .pos-body .pos-shortcuts { display: none; }
 }
+
+/* Feedback imediato para o operador verificar onde o próximo bip será digitado. */
+.pos-scanner-status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #fff3df;
+  color: #9a580d;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pos-scanner-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pos-scanner-status.ready { background: #dcfce7; color: #166534; }
+
+/* PDV de alta legibilidade: textos escuros, áreas claras e controles grandes. */
+.pos { background: #e8edf3; color: #172b43; }
+.pos .pos-brand strong { color: #16283e; font-weight: 750; }
+.pos .pos-brand small, .pos .pos-location { color: #334155; font-weight: 600; }
+.pos .pos-management, .pos .pos-session-close {
+  border-color: #94a3b8;
+  color: #243b53;
+  font-weight: 650;
+}
+.pos .pos-status.ready { color: #14532d; background: #dcfce7; font-weight: 750; }
+.pos .pos-operation-heading h1 { color: #172b43; font-weight: 750; }
+.pos .pos-scanner, .pos .pos-cart, .pos .pos-checkout { border-color: #9caebf; }
+.pos .pos-scanner > label, .pos .pos-cart-heading h2, .pos .pos-payment-methods > legend {
+  color: #172b43;
+  font-size: 16px;
+  font-weight: 750;
+}
+.pos .pos-scanner-field { border: 2px solid #889aaf; color: #334155; }
+.pos .pos-scanner-field:focus-within { border-color: #075fc8; box-shadow: 0 0 0 2px #bfdbfe; }
+.pos .pos-scanner-field input { color: #10243c; font-size: 19px !important; font-weight: 600; }
+.pos .pos-scanner-field input::placeholder { color: #536277; opacity: 1; font-weight: 500; }
+.pos .pos-scanner-field button, .pos .pos-charge, .pos .cash-open-submit {
+  background: #b9380b;
+  color: #fff;
+  font-weight: 750 !important;
+}
+.pos .pos-scanner-field button { font-size: 15px; }
+.pos .pos-scanner-field button:hover, .pos .pos-charge:not(:disabled):hover { background: #9a3412; }
+.pos .pos-scanner > small { font-size: 13px; color: #334155; }
+.pos .pos-cart-heading, .pos .pos-cart-footer { background: #e7eef6; border-color: #b6c5d5; }
+.pos .pos-cart-heading h2 > span { color: #1e3a5f; background: #d5e2f0; font-weight: 750; font-size: 14px; }
+.pos .pos-clear { color: #9f1239; font-size: 13px !important; font-weight: 700; }
+.pos .pos-empty h3 { color: #243b53; font-size: 19px; font-weight: 700; }
+.pos .pos-empty p { color: #42566e; font-size: 14px; }
+.pos .pos-empty > span:first-child { color: #46617e; background: #e7eef6; }
+.pos .pos-item-description strong { font-size: 16px; color: #172b43; }
+.pos .pos-item-description small { color: #40546a; font-size: 13px; }
+.pos .pos-item-number { color: #52657b; font-size: 12px; }
+.pos .pos-quantity { border-color: #a1b3c4; height: 38px; }
+.pos .pos-quantity button { color: #163c65; font-size: 20px; font-weight: 700; }
+.pos .pos-quantity span { color: #172b43; font-size: 16px; font-weight: 750; }
+.pos .pos-line-total { color: #172b43; font-size: 19px; }
+.pos .pos-remove { color: #a51f35; }
+.pos .pos-cart-footer { color: #334155; font-size: 14px; font-weight: 600; }
+.pos .pos-cart-footer strong { color: #172b43; font-size: 19px; }
+.pos .pos-search-results strong { color: #172b43; font-size: 16px; }
+.pos .pos-search-results small { color: #40546a; font-size: 13px; }
+.pos .pos-search-results b { color: #a33f13; font-size: 17px; }
+.pos .pos-sale-note { color: #243b53; font-size: 14px; }
+.pos .pos-sale-note textarea { border-color: #889aaf; color: #172b43; font-size: 15px; }
+.pos .pos-sale-note textarea::placeholder { color: #536277; opacity: 1; }
+.pos .pos-session-badge, .pos .pos-session-badge strong, .pos .pos-shortcuts { color: #334155; font-size: 13px; }
+.pos .pos-session-badge strong { font-weight: 750; }
+.pos kbd { font-size: 12px; color: #243b53; border-color: #a1b3c4; }
+.pos .pos-total { background: #142d49; color: #fff; border-color: #142d49; }
+.pos .pos-total > span { color: #fff; font-size: 16px; font-weight: 650; }
+.pos .pos-total > small { color: #dce9f5; font-size: 13px; }
+.pos .pos-total > strong { color: #fff; font-size: clamp(36px, 4vw, 58px); font-weight: 800; }
+.pos .pos-payment-methods > button {
+  font-size: 18px;
+  font-weight: 750;
+  line-height: 1.15;
+  min-height: 48px;
+}
+.pos .pos-payment-methods > button[data-forma="VALE_ALIMENTACAO"] {
+  --payment-bg: #475569;
+  --payment-border: #334155;
+}
+.pos .pos-payment-methods > button[data-forma="A_PRAZO"] {
+  --payment-bg: #6d28d9;
+  --payment-border: #5420a9;
+  --payment-text: #fff;
+}
+.pos .pos-payment-methods > button.selected { box-shadow: inset 0 0 0 3px currentColor; }
+.pos .pos-payment-methods > button > svg:first-child { width: 22px; height: 22px; }
+.pos .pos-payment-methods > button > svg:last-child:not(:first-child) { width: 19px; height: 19px; }
+.pos .pos-mixed > .secondary-button { color: #172b43; border: 1px solid #8194aa; background: #e7eef6; font-weight: 700; }
+.pos .pos-cash, .pos .pos-credit, .pos .pos-mixed { color: #243b53; font-size: 15px; }
+.pos .pos-cash input, .pos .pos-credit input, .pos .pos-mixed-row :is(input,select) { color: #172b43; border-color: #8194aa; font-size: 16px; }
+.pos .pos-cash strong { color: #166534; font-size: 23px; }
+.pos .pos-credit-selected, .pos .pos-credit-selected strong, .pos .pos-credit-selected small,
+.pos .pos-client-results strong, .pos .pos-client-results small { color: #243b53; font-size: 14px; }
+.pos .pos-charge { font-size: 18px !important; }
+.pos .pos-charge:disabled { color: #475569; background: #dbe4ee; border: 1px solid #a0b0c2; opacity: 1; }
+.pos .pos-checkout-note { color: #40546a; font-size: 12px; }
+.pos .pos-alert, .pos .pos-success { font-size: 15px; font-weight: 600; }
+.pos .pos-scanner-status { font-size: 13px; }
+.pos .cash-opening-intro > p, .pos .cash-opening-form label, .pos .cash-closing-form label { color: #334155; font-size: 16px; }
+.pos .cash-opening-form :is(input,select,textarea), .pos .cash-closing-form :is(input,textarea) {
+  font-size: 17px;
+  color: #172b43;
+  border-color: #8194aa;
+}
+.pos .cash-opening-form label > small, .pos .cash-form-heading p, .pos .cash-closing-help { font-size: 13px; color: #40546a; }
+.pos .cash-form-heading h2 { font-size: 22px; color: #172b43; }
+.pos .cash-open-submit { font-size: 17px !important; }
+
+@media (min-width: 901px) and (min-height: 480px) {
+  .pos:has(> .pos-body) .pos-brand strong { font-size: 17px; }
+  .pos:has(> .pos-body) .pos-brand small { font-size: 12px; }
+  .pos:has(> .pos-body) .pos-topbar-actions :is(.pos-session-close,.pos-management) {
+    font-size: 13px !important;
+    min-height: 34px;
+    padding: 5px 8px;
+  }
+  .pos:has(> .pos-body) .pos-status { font-size: 12px; }
+  .pos .pos-body .pos-operation-heading h1 { font-size: 26px; }
+  .pos .pos-body .pos-scanner-field { min-height: 47px; }
+  .pos .pos-body .pos-scanner-field button { min-height: 38px; }
+  .pos .pos-body .pos-empty h3 { font-size: 19px; }
+  .pos .pos-body .pos-cart-item { grid-template-columns: 18px minmax(0, 1fr) 86px minmax(84px, auto) 24px; }
+  .pos .pos-body .pos-sale-context .pos-sale-note { font-size: 14px; }
+  .pos .pos-body .pos-sale-context .pos-sale-note textarea { min-height: 38px; height: 38px; font-size: 14px; }
+  .pos .pos-body .pos-session-badge { font-size: 12px; }
+  .pos .pos-body .pos-payment-methods > button { min-height: 48px; font-size: 18px; }
+  .pos .pos-body .pos-payment-methods > legend { font-size: 16px; }
+  .pos .pos-body .pos-mixed > .secondary-button { min-height: 35px; font-size: 15px; }
+  .pos .pos-body .pos-cash input, .pos .pos-body .pos-credit input { min-height: 37px; }
+  .pos .pos-body .pos-charge { min-height: 46px; font-size: 18px !important; }
+  .pos .pos-body .pos-checkout-note { font-size: 12px; }
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .pos .pos-body .pos-payment-methods > button { font-size: 16px; }
+  .pos:has(> .pos-body) .pos-topbar-actions :is(.pos-session-close,.pos-management) { font-size: 12px !important; }
+  .pos .pos-body .pos-cart-item { grid-template-columns: 16px minmax(0, 1fr) 76px minmax(76px, auto) 24px; }
+  .pos .pos-item-description { gap: 7px; }
+  .pos .pos-product-photo { flex-basis: 32px; width: 32px; height: 34px; }
+}
+@media (min-width: 901px) and (min-height: 480px) and (max-height: 570px) {
+  .pos .pos-body .pos-payment-methods > button { min-height: 39px; font-size: 16px; padding-block: 4px; }
+  .pos .pos-body .pos-total > strong { font-size: clamp(33px, 3.75vw, 50px); }
+  .pos .pos-body .pos-total > span { font-size: 14px; }
+  .pos .pos-body .pos-total > small { font-size: 11px; }
+  .pos .pos-body .pos-scanner-field { min-height: 39px; }
+  .pos .pos-body .pos-scanner-field button { min-height: 32px; }
+  .pos .pos-body .pos-mixed > .secondary-button { min-height: 30px; padding-block: 4px; font-size: 13px; }
+  .pos .pos-body .pos-cash input, .pos .pos-body .pos-credit input { min-height: 32px; }
+  .pos .pos-body .pos-charge { min-height: 42px; font-size: 16px !important; }
+  .pos .pos-body .pos-checkout-note { display: none; }
+}
+@media (min-width: 1440px) and (min-height: 650px) {
+  .pos:has(> .pos-body) .pos-brand strong { font-size: 20px; }
+  .pos:has(> .pos-body) .pos-topbar-actions :is(.pos-session-close,.pos-management) {
+    font-size: 14px !important;
+    min-height: 38px;
+    padding-inline: 10px;
+  }
+  .pos .pos-body .pos-operation-heading h1 { font-size: 30px; }
+  .pos .pos-body :is(.pos-scanner > label, .pos-cart-heading h2, .pos-payment-methods > legend) { font-size: 19px; }
+  .pos .pos-body .pos-scanner-field input { font-size: 22px !important; }
+  .pos .pos-body .pos-scanner-field button { font-size: 18px; }
+  .pos .pos-body .pos-payment-methods > button { font-size: 21px; min-height: 55px; }
+  .pos .pos-body .pos-item-description strong { font-size: 18px; }
+  .pos .pos-body .pos-line-total { font-size: 22px; }
+  .pos .pos-body .pos-sale-context .pos-sale-note { font-size: 16px; }
+  .pos .pos-body .pos-sale-context .pos-sale-note textarea { font-size: 16px; }
+  .pos .pos-body .pos-charge { min-height: 54px; font-size: 21px !important; }
+}

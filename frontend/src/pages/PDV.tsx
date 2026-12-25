@@ -6,7 +6,8 @@ import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 import Dialog from "../components/Dialog";
 import "./PDV.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { FormEvent } from "react";
 
@@ -154,6 +155,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchVersion = useRef(0);
   const [ean, setEan] = useState("");
+  const [leitorEmFoco, setLeitorEmFoco] = useState(false);
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("PIX");
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
   const [observacaoVenda, setObservacaoVenda] = useState('');
@@ -209,11 +211,73 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     carregarLocais();
   }, []);
 
+  const leitorDisponivel = Boolean(
+    contextoCarregado && sessao && localId && !finalizando &&
+    (!sessao.matriz || (operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente)) &&
+    !configOperadores && !fecharAberto && !movimento && !rapido && !(mobile && checkoutOpen)
+  );
+
+  // O leitor USB simula um teclado. A operação normal fica com o cursor no
+  // EAN, mas dinheiro, observações, busca de clientes e diálogos não perdem foco.
+  const receberPrimeiroDigito = useEffectEvent((digito: string) => {
+    flushSync(() => alterarPesquisa(digito));
+  });
+
   useEffect(() => {
-    if (localId) {
-      inputEan.current?.focus();
+    if (!leitorDisponivel || mobile) {
+      setLeitorEmFoco(false);
+      return;
     }
-  }, [localId]);
+    const editavel = (el: Element | null) =>
+      Boolean(el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'));
+    const campoDisponivel = () => {
+      const input = inputEan.current;
+      return input && !input.disabled && !document.querySelector('dialog[open]') ? input : null;
+    };
+    const focarLeitor = () => {
+      const input = campoDisponivel();
+      if (!input || (document.activeElement !== input && editavel(document.activeElement))) return;
+      if (document.activeElement !== input) {
+        input.focus({preventScroll:true});
+        input.select();
+      }
+      setLeitorEmFoco(document.activeElement === input && document.hasFocus());
+    };
+    let timer: number | undefined;
+    const agendarFoco = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(focarLeitor, 0);
+    };
+    const clique = (event: MouseEvent) => {
+      const alvo = event.target;
+      if (!(alvo instanceof Element) || !alvo.closest('.pos') || alvo.closest('dialog, input, textarea, select, label, [contenteditable]')) return;
+      agendarFoco();
+    };
+    const leituraForaDoCampo = (event: KeyboardEvent) => {
+      const input = campoDisponivel();
+      if (!input || document.activeElement === input || editavel(document.activeElement) ||
+          event.ctrlKey || event.altKey || event.metaKey || event.isComposing || !/^\d$/.test(event.key)) return;
+      // Se o primeiro caractere chegar enquanto um botão estiver em foco,
+      // encaminha-o ao EAN imediatamente, sem perder esse dígito.
+      event.preventDefault();
+      event.stopPropagation();
+      input.focus({preventScroll:true});
+      receberPrimeiroDigito(event.key);
+    };
+    const perderFocoDaJanela = () => setLeitorEmFoco(false);
+    agendarFoco();
+    document.addEventListener('click', clique);
+    document.addEventListener('keydown', leituraForaDoCampo, true);
+    window.addEventListener('focus', agendarFoco);
+    window.addEventListener('blur', perderFocoDaJanela);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('click', clique);
+      document.removeEventListener('keydown', leituraForaDoCampo, true);
+      window.removeEventListener('focus', agendarFoco);
+      window.removeEventListener('blur', perderFocoDaJanela);
+    };
+  }, [leitorDisponivel, mobile, localId]);
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => { if (!scanner.current?.contains(event.target as Node)) fecharSugestoes(); };
@@ -605,6 +669,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (event.key === "F2") {
         event.preventDefault();
         inputEan.current?.focus();
@@ -750,7 +815,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </div>
       <div className="pos-checkout-body">
         <fieldset className="pos-payment-methods" ref={paymentFieldset}>
-          <legend>Forma de pagamento</legend>
+          <legend>Escolha o pagamento</legend>
           {formas.map(([value, label, icon]) => (
             <button
               key={value}
@@ -914,13 +979,16 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
 
           <form ref={scanner} className="pos-scanner" onSubmit={buscarProduto}>
             <label htmlFor="pos-search">
-              Adicionar produto <kbd>F2</kbd>
+              Bipe ou busque o produto <kbd>F2</kbd>
+              {!mobile && <span className={leitorEmFoco ? "pos-scanner-status ready" : "pos-scanner-status"}>{leitorEmFoco ? "Leitor ativo" : "Leitor sem foco"}</span>}
             </label>
             <div className="pos-scanner-field">
               <Icon name="barcode" size={25} />
               <input
                 id="pos-search"
                 ref={inputEan}
+                onFocus={() => setLeitorEmFoco(true)}
+                onBlur={() => setLeitorEmFoco(false)}
                 value={ean}
                 onChange={(event) => alterarPesquisa(event.target.value)}
                 placeholder="Leia o código ou busque um produto"
