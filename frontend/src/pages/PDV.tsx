@@ -636,7 +636,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       const dataGravada = dados.criadoEm ? new Date(String(dados.criadoEm).includes('T') ? dados.criadoEm : String(dados.criadoEm).replace(' ','T')+'Z') : null;
       const horarioVenda = dataGravada && Number.isFinite(dataGravada.valueOf()) ? ' · '+dataGravada.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'}) : '';
       setMensagem(
-        `Venda #${dados.vendaId} concluída com sucesso — ${moeda(
+        `${dados.modoTeste ? "Venda de teste" : "Venda"} #${dados.vendaId} concluída com sucesso — ${moeda(
           numero(dados.valorTotal ?? total),
         )}${horarioVenda}.`,
       );
@@ -978,7 +978,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         <section className="pos-operation" aria-label="Venda em andamento">
           <div className="pos-operation-heading">
             <div>
-              <span>ATENDIMENTO</span>
+              <span style={sessao.modoTeste ? {color:"#92400e",fontWeight:800}:undefined}>{sessao.modoTeste ? "MODO TESTE ATÉ 31/12" : "ATENDIMENTO"}</span>
               <h1>Nova venda</h1>
             </div>
             <span className="pos-location">

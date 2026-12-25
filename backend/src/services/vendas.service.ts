@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAuditada } from '../domain/pdv-operacao';
+import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv, vendaTesteSql } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao, exigirConferenciaEmDia, exigirLoginCaixa } from './caixas.service';
 import { garantirVinculosCadastros, exigirCadastroNaLoja, vincularCadastroNaLoja } from './cadastros-lojas.service';
@@ -484,6 +484,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
       AND loja_id = ? AND local_id = ? AND status = 'ABERTO'`,
       [dados.caixaSessaoId, dados.usuarioId, dados.lojaId, dados.localId]);
     if (!sessao) throw new Error('O caixa foi encerrado ou não pertence ao operador desta venda.');
+    const modoTeste = matriz && modoTestePdv(sessao.abertoEm);
     if (matriz && (diaPdv(sessao.abertoEm) !== diaPdv() || operadorValido(await operadorSessao(dados.caixaSessaoId)) !== dados.operador)) throw new Error('Confirme o operador atual e a data do caixa.');
     if (matriz) { await exigirLoginCaixa(dados.lojaId,dados.usuarioId); await exigirConferenciaEmDia(dados.caixaSessaoId, sessao.abertoEm); }
     const itensPreparados: any[] = [];
@@ -666,6 +667,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
         ]
       );
 
+      if (modoTeste) continue; // Teste registra o item, mas não altera estoque real.
       let saldoRegistro = await get<any>(
         `
           SELECT id
@@ -744,7 +746,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
       );
     }
 
-    if (vendaAPrazo && clienteId) {
+    if (vendaAPrazo && clienteId && !modoTeste) {
       await run(
         `
           INSERT INTO contas_receber (
@@ -776,7 +778,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
         dados.executorId,
         dados.usuarioId,
         venda.lastID,
-        vendaAPrazo
+        modoTeste ? `Venda de teste sem baixa de estoque. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.` : vendaAPrazo
           ? `Venda A PRAZO concluída no PDV. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.`
           : `Venda concluída no PDV. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.`,
       ]
@@ -786,6 +788,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
     return {
       sucesso: true,
       vendaId: venda.lastID,
+      modoTeste,
       criadoEm: registro?.criadoEm,
       operador: dados.operador || null,
       valorTotal: total,
@@ -811,6 +814,7 @@ export async function buscarVendaPorId(id: number) {
         v.valor_total,
         v.observacao,
         v.criado_em,
+        CASE WHEN ${vendaTesteSql()} THEN 1 ELSE 0 END AS modoTeste,
         (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria,
         u.nome AS usuario,
         e.nome AS executor
@@ -827,6 +831,7 @@ export async function buscarVendaPorId(id: number) {
 
   if (!venda) throw new Error('Venda não encontrada.');
   venda.operador = operadorVendaAuditada(venda.operadorAuditoria);
+  venda.modoTeste = Boolean(Number(venda.modoTeste));
   delete venda.operadorAuditoria;
 
   const itens = await all(

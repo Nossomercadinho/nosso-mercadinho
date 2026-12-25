@@ -4,7 +4,7 @@ import {
   autorizarModulo,
 } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida, UsuarioAcesso } from '../services/acessos.service';
-import { FORMAS_PDV, operadorVendaAuditada } from '../domain/pdv-operacao';
+import { FORMAS_PDV, operadorVendaAuditada, vendaTesteSql } from '../domain/pdv-operacao';
 import { garantirEstruturaCaixas, transacaoCaixa } from '../services/caixas.service';
 import { normalizarFormaPagamento } from '../services/vendas.service';
 
@@ -58,6 +58,12 @@ async function exigirCaixaEditavel(venda: any) {
   if (!caixa || caixa.status !== 'ABERTO') throw new Error('Esta venda pertence a um caixa encerrado. O fechamento e seu histórico devem ser preservados.');
 }
 
+// A auditoria distingue as vendas de teste novas das anteriores à atualização,
+// que podem ter movimentado estoque. Nunca estornar estoque que não saiu.
+async function vendaSemBaixaEstoque(id: number) {
+  return Boolean(await get("SELECT id FROM auditoria_operacoes WHERE modulo='PDV' AND acao='VENDA' AND entidade='vendas' AND entidade_id=? AND descricao LIKE 'Venda de teste sem baixa de estoque.%' LIMIT 1", [id])) ||
+    Boolean(await get("SELECT id FROM movimentacoes_estoque WHERE tipo='AJUSTE_ENTRADA' AND referencia=? LIMIT 1", ['PDV-TESTE-ESTORNO-'+id]));
+}
 function usuarioId(req: any) {
   return Number(req.usuario?.id || 0);
 }
@@ -176,6 +182,7 @@ router.get(
             v.observacao,
             (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria,
             v.criado_em AS criadoEm,
+            CASE WHEN ${vendaTesteSql()} THEN 1 ELSE 0 END AS modoTeste,
             GROUP_CONCAT(DISTINCT vp.forma_pagamento) AS formasPagamento,
             COUNT(DISTINCT vi.id) AS quantidadeItens
           FROM vendas v
@@ -193,7 +200,7 @@ router.get(
       );
 
       const resumo = vendas
-        .filter((v) => v.status === 'CONCLUIDA')
+        .filter((v) => v.status === 'CONCLUIDA' && !Number(v.modoTeste))
         .reduce(
           (acc, v) => {
             acc.quantidade += 1;
@@ -211,16 +218,18 @@ router.get(
           FROM venda_pagamentos vp
           INNER JOIN vendas v ON v.id = vp.venda_id
           WHERE ${where.join(' AND ')}
-            AND v.status = 'CONCLUIDA'
+            AND v.status = 'CONCLUIDA' AND NOT ${vendaTesteSql()}
           GROUP BY vp.forma_pagamento
           ORDER BY total DESC
         `,
         params
       );
 
+      const testes = vendas.filter(v => v.status === 'CONCLUIDA' && Number(v.modoTeste));
       res.json({
         sucesso: true,
-        vendas: vendas.map(({operadorAuditoria,...v})=>({...v,operador:operadorVendaAuditada(operadorAuditoria)})),
+        vendas: vendas.map(({operadorAuditoria,...v})=>({...v,operador:operadorVendaAuditada(operadorAuditoria),modoTeste:Boolean(Number(v.modoTeste))})),
+        resumoTeste: { quantidade: testes.length, total: arredondar(testes.reduce((s,v)=>s+Number(v.valorTotal||0),0)) },
         resumo: {
           quantidade: resumo.quantidade,
           total: arredondar(resumo.total),
@@ -390,6 +399,7 @@ router.get(
         `
           SELECT
             v.*,
+            CASE WHEN ${vendaTesteSql()} THEN 1 ELSE 0 END AS modoTeste,
             (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria,
             l.nome AS lojaNome,
             u.nome AS usuarioNome,
@@ -457,6 +467,7 @@ router.get(
       );
 
       venda.operador = operadorVendaAuditada(venda.operadorAuditoria);
+      venda.modoTeste = Boolean(Number(venda.modoTeste));
       delete venda.operadorAuditoria;
       res.json({ sucesso: true, venda, itens, pagamentos, correcoes });
     } catch (error: any) {
@@ -517,6 +528,7 @@ router.put(
         throw new Error('Informe cada item da venda uma única vez para realizar a correção.');
       }
 
+      const semBaixaEstoque = await vendaSemBaixaEstoque(id);
       const mapaAtual = new Map(itensAtuais.map((i) => [Number(i.id), i]));
       let novoTotal = 0;
 
@@ -602,7 +614,7 @@ router.put(
             ]
           );
 
-          if (Math.abs(diferencaEstoque) > 0.000001) {
+          if (!semBaixaEstoque && Math.abs(diferencaEstoque) > 0.000001) {
             let saldo = await get<any>(
               `
                 SELECT id
@@ -800,7 +812,8 @@ router.post(
         });
       }
 
-        for (const item of itens) {
+        const semBaixaEstoque = await vendaSemBaixaEstoque(id);
+        for (const item of semBaixaEstoque ? [] : itens) {
           let saldo = await get<any>(
             `
               SELECT id FROM estoque_saldos
@@ -866,7 +879,7 @@ router.post(
           ]
         );
 
-        return { sucesso: true, mensagem: 'Venda cancelada e estoque estornado.' };
+        return { sucesso: true, mensagem: semBaixaEstoque ? 'Venda de teste cancelada sem alterar o estoque.' : 'Venda cancelada e estoque estornado.' };
       });
       if (!res.headersSent) res.json(resultado);
     } catch (error: any) {

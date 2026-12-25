@@ -36,6 +36,7 @@ function fetchAuth(input: RequestInfo | URL, init: RequestInit = {}) {
 }
 
 type Venda = {
+  modoTeste?: boolean;
   id: number;
   lojaId: number;
   lojaNome: string;
@@ -179,7 +180,7 @@ export default function Vendas() {
       if (!r.ok || !d.sucesso)
         throw new Error(d.erro || "Erro ao carregar vendas.");
       setVendas(d.vendas || []);
-      setResumo(d.resumo || {});
+      setResumo({...d.resumo, teste: d.resumoTeste});
     } catch (e: any) {
       setErro(e?.message || "Erro ao carregar vendas.");
     } finally {
@@ -376,7 +377,7 @@ export default function Vendas() {
             <Icon name="chart" />
           </span>
           <div>
-            <small>Vendas do período</small>
+            <small>Vendas oficiais do período</small>
             <strong>{moeda(resumo.total)}</strong>
           </div>
         </article>
@@ -385,7 +386,7 @@ export default function Vendas() {
             <Icon name="receipt" />
           </span>
           <div>
-            <small>Vendas realizadas</small>
+            <small>Vendas oficiais realizadas</small>
             <strong>{resumo.quantidade || 0}</strong>
           </div>
         </article>
@@ -474,6 +475,7 @@ export default function Vendas() {
           {salvandoCaixa ? "Salvando..." : "Salvar valor do caixa"}
         </button>
       </Dialog>
+      {resumo.teste?.quantidade > 0 && <p role="status" style={{background:"#fff4ce",color:"#78350f",padding:12,borderRadius:8,fontWeight:600}}>Modo teste · {resumo.teste.quantidade} venda(s) · {moeda(resumo.teste.total)} — somente histórico, fora dos totais oficiais.</p>}
       <div className="sales-workspace">
         <section className="sales-list-panel">
           <div className="sales-list-heading">
@@ -546,7 +548,7 @@ export default function Vendas() {
                         {moeda(v.valorTotal)}
                       </td>
                       <td data-label="Status">
-                        {v.status}
+                        {v.modoTeste ? <strong style={{color:"#92400e"}}>TESTE · </strong> : null}{v.status}
                       </td>
                     </tr>
                   ))}
@@ -590,7 +592,7 @@ export default function Vendas() {
               <p>
                 <strong>Operador:</strong> {detalhe.venda.operador || detalhe.venda.executorNome || "-"}<br /><strong>Login:</strong> {detalhe.venda.usuarioNome || detalhe.venda.executorNome || "-"}
                 <br />
-                <strong>Status:</strong> {detalhe.venda.status}
+                <strong>Status:</strong> {detalhe.venda.modoTeste ? "TESTE · " : ""}{detalhe.venda.status}
                 {detalhe.venda.clienteNome && (
                   <>
                     <br />

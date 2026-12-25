@@ -3,6 +3,19 @@ export const TIPOS_MOVIMENTO = ['SUPRIMENTO', 'SANGRIA', 'TROCA', 'DESPESA'];
 export const ORIGEM_FECHAMENTO_PDV = '[PDV-AUTOMATICO]';
 const fuso = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 export const diaPdv = (data: string | Date = new Date()) => fuso.format(typeof data === 'string' ? new Date(data) : data);
+// Implantação assistida da Matriz: histórico operacional, não faturamento.
+// A data é a do expediente, no fuso de Brasília, mesmo se fechado após meia-noite.
+export const FIM_TESTE_PDV = '2026-12-31';
+export const modoTestePdv = (abertoEm: string | Date = new Date()) => diaPdv(abertoEm) <= FIM_TESTE_PDV;
+// O registro de abertura identifica o novo PDV, sem reclassificar vendas legadas.
+// aberto_em é UTC ISO; meia-noite de 01/01 em São Paulo = 03:00 UTC.
+export const vendaTesteSql = (alias: 'v' = 'v') => `EXISTS (
+  SELECT 1 FROM caixas_sessoes cs_teste
+  JOIN auditoria_operacoes a_teste ON a_teste.entidade_id=cs_teste.id
+  WHERE cs_teste.id=${alias}.caixa_sessao_id
+    AND a_teste.modulo='PDV' AND a_teste.acao='ABERTURA_PDV_MATRIZ' AND a_teste.entidade='caixas_sessoes'
+    AND REPLACE(cs_teste.aberto_em,' ','T') < '2027-01-01T03:00:00'
+)`;
 export const centavosPdv = (n: number) => Math.round((n + Number.EPSILON) * 100);
 export function operadorValido(valor: unknown, operadores?: string[]) {
   if (typeof valor !== 'string' || !valor.trim() || (operadores && !operadores.includes(valor))) throw new Error('Selecione quem está operando o caixa da Matriz.');

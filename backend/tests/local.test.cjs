@@ -130,12 +130,13 @@ test('instalação nova e fluxos operacionais', { timeout: 60000 }, async t => {
     assert.ok(sale);
     assert.equal(sale.caixaSessaoId, opened.sessao.id);
     assert.equal(sale.executor.nome, 'CAIXA');
-    assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = 1', [productId])).quantidade, 6);
+    assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = 1', [productId])).quantidade, opened.sessao.modoTeste ? 8 : 6);
     const catalog = await request('/api/produtos', admin);
-    assert.equal(catalog.produtos[0].estoque, 6, 'O catálogo deve refletir o saldo após a venda, não o estoque inicial.');
+    assert.equal(catalog.produtos[0].estoque, opened.sessao.modoTeste ? 8 : 6, 'O catálogo deve refletir o saldo após a venda, não o estoque inicial.');
     assert.equal((await get("SELECT COUNT(*) AS total FROM auditoria_operacoes WHERE acao='VENDA'")).total, 1);
     const management = await request('/api/vendas-gestao', admin);
-    assert.equal(management.resumo.total, 20);
+    assert.equal(management.resumo.total, opened.sessao.modoTeste ? 0 : 20);
+    assert.equal(management.resumoTeste.total, opened.sessao.modoTeste ? 20 : 0);
     const closed = await request(`/api/caixas/${opened.sessao.id}/fechar`, cashier, 'POST', { valorContado: 50, operador:'Operador Teste', conferidos:{PIX:20} });
     assert.equal(closed.resumo.totalVendas, 20);
     assert.equal(closed.sessao.diferenca, 0, 'Venda em PIX não aumenta o dinheiro esperado no caixa.');

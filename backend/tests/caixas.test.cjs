@@ -142,7 +142,8 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request('/api/vendas', supervisor.token, 'POST', sale(1, 'DINHEIRO', 15), 201);
     const persisted = await get('SELECT v.*,e.usuario_id AS executorUsuario FROM vendas v JOIN executores e ON e.id = v.executor_id WHERE v.id = ?', [cashSaleId]);
     assert.equal(persisted.caixa_sessao_id, session.id); assert.equal(persisted.usuario_id, cashier.id); assert.equal(persisted.executorUsuario, cashier.id);assert.equal(persisted.observacao,'Cliente procurou produto de teste');
-    assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = 1', [productId])).quantidade, 17);
+    assert.equal(vendaComNota.modoTeste,session.modoTeste);
+    assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = 1', [productId])).quantidade, session.modoTeste ? 20 : 17);
     assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id = ? AND local_id = ?', [productId, local2])).quantidade, 6);
   });
   await t.test('cancelamento entra no resumo aberto e vendas antigas não contaminam o turno', async () => {
@@ -174,6 +175,10 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const store1Sales = await request('/api/vendas-gestao?lojaId=1', supervisor.token);
     assert.ok(store1Sales.vendas.every(v => v.lojaId === 1));
     const linha = store1Sales.vendas.find(v=>v.id===cashSaleId);assert.equal(linha.operador,'Operador Um');assert.equal(linha.observacao,'Cliente procurou produto de teste');assert.ok(linha.criadoEm);
+    assert.equal(linha.modoTeste,session.modoTeste);
+    assert.equal(store1Sales.resumo.total,session.modoTeste ? 999 : 1029);
+    assert.equal(store1Sales.resumoTeste.total,session.modoTeste ? 30 : 0);
+    assert.equal(store1Sales.resumo.porForma.find(p=>p.formaPagamento==='DINHEIRO').total,session.modoTeste ? 999 : 1019);
     const vendaDetalhe = await request(`/api/vendas/${cashSaleId}`, salesManager.token);assert.equal(vendaDetalhe.venda.operador,'Operador Um');
     const gestaoDetalhe=await request(`/api/vendas-gestao/${cashSaleId}`,salesManager.token);assert.equal(gestaoDetalhe.venda.observacao,'Cliente procurou produto de teste');
     const registro = (await request(`/api/caixas/${session.id}`,admin)).vendasHistorico.find(v=>v.id===cashSaleId);
@@ -216,7 +221,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   await t.test('fechamento guarda contagem, diferença, pagamentos e identidade; bloqueia reuso', async () => {
     for (const valorContado of [-1, '', true]) await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado }, 400);
     const closed = await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado: 117, operador:'Operador Um', conferidos:{PIX:10}, observacao: 'Conferência final' });
-    assert.equal(closed.sessao.status, 'FECHADO'); assert.equal(closed.fechamentoDiario.totalInformado,30); assert.equal(closed.sessao.valorEsperado, 120); assert.equal(closed.sessao.diferenca, -3);
+    assert.equal(closed.sessao.status, 'FECHADO'); if (session.modoTeste) { assert.equal(closed.fechamentoDiario,null); await request('/api/fechamento-diario?data='+session.diaOperacional,admin); assert.equal(await get('SELECT id FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',[session.diaOperacional]),undefined); } else assert.equal(closed.fechamentoDiario.totalInformado,30); assert.equal(closed.sessao.valorEsperado, 120); assert.equal(closed.sessao.diferenca, -3);
     assert.equal(closed.sessao.fechadoPorId, cashier.id); assert.ok(closed.sessao.fechadoEm);
     assert.deepEqual(closed.resumo.porForma, [{ formaPagamento: 'DINHEIRO', total: 20 }, { formaPagamento: 'PIX', total: 10 }]);
     await request(`/api/caixas/${session.id}/fechar`, cashier.token, 'POST', { valorContado: 120 }, 400);
@@ -262,9 +267,16 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'DEBITO_LARANJA',valor:4},{forma:'CREDITO_AMARELA',valor:6}]},201);
     const cliente=await run("INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES ('Cliente fictício','12345678901','41999999999',100)");
     await run('INSERT INTO clientes_lojas(cliente_id,loja_id) VALUES (?,1)',[cliente]);
-    await request('/api/vendas',cashier.token,'POST',{...sale(1,'A_PRAZO'),cliente:{id:cliente}},201);
+    const prazo=await request('/api/vendas',cashier.token,'POST',{...sale(1,'A_PRAZO'),cliente:{id:cliente}},201);
+    assert.equal(Boolean(await get('SELECT id FROM contas_receber WHERE venda_id=?',[prazo.vendaId])),!nova.modoTeste);
     const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{valorContado:5,operador:'Operador Um',conferidos:{DEBITO_LARANJA:4,CREDITO_AMARELA:6}});
     const fd=novoFechamento.fechamentoDiario;
+    if (nova.modoTeste) {
+      assert.equal(fd,null);
+      assert.equal(novoFechamento.resumo.totalVendas,20);
+      assert.equal(await get('SELECT id FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',[nova.diaOperacional]),undefined);
+      assert.equal((await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes,financeiroAntes);
+    } else {
     assert.equal(fd.totalInformado,50); assert.equal(fd.aPrazo,10); assert.equal(fd.debito,4); assert.equal(fd.credito,6);
     const doc='FECHAMENTO-DIARIO-'+fd.id;
     assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
@@ -273,6 +285,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
     assert.equal((await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes, financeiroAntes);
     await request('/api/fechamento-diario',admin,'PUT',{lojaId:1,dataReferencia:fd.dataReferencia,dinheiro:99,motivoAlteracao:'Tentativa de sobrescrever PDV'},400);
+    }
   });
   await t.test('venda e fechamento concorrentes não deixam venda registrada depois do saldo final', async () => {
     const [sold, closed] = await Promise.all([
@@ -315,7 +328,39 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const closed=await request(`/api/caixas/${id}/fechar`,legado.token,'POST',{valorContado:0,operador:'Operador Um'});
     assert.equal(closed.fechamentoDiario,null);
     assert.equal((await get("SELECT total_informado FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia='2026-01-05'")).total_informado,60);
-    await request(`/api/caixas/${novo.id}/fechar`,cashier.token,'POST',{valorContado:0,operador:'Operador Um'});
+    if (novo.modoTeste) {
+      // O lançamento manual deve continuar possível durante o caixa de teste.
+      await request('/api/fechamento-diario',admin,'PUT',{lojaId:1,dataReferencia:novo.diaOperacional,dinheiro:77});
+      const manualAntes=await get('SELECT * FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',[novo.diaOperacional]);
+      const teste=await request('/api/vendas',cashier.token,'POST',sale(1,'PIX'),201);
+      const estoqueAntes=await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]);
+      const item=await get('SELECT id FROM venda_itens WHERE venda_id=?',[teste.vendaId]);
+      await request('/api/vendas-gestao/'+teste.vendaId+'/corrigir',supervisor.token,'PUT',{motivo:'Ajuste teste',formaPagamento:'PIX',itens:[{id:item.id,quantidade:2}]});
+      await request('/api/vendas-gestao/'+teste.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar teste'});
+      assert.deepEqual(await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]),estoqueAntes);
+      assert.equal((await request(`/api/caixas/${novo.id}/fechar`,cashier.token,'POST',{valorContado:0,operador:'Operador Um'})).fechamentoDiario,null);
+      assert.deepEqual(await get('SELECT * FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',[novo.diaOperacional]),manualAntes);
+      const reaberto=(await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Um'},201)).sessao;
+      await request(`/api/caixas/${reaberto.id}/fechar`,cashier.token,'POST',{valorContado:0,operador:'Operador Um'});
+    } else await request(`/api/caixas/${novo.id}/fechar`,cashier.token,'POST',{valorContado:0,operador:'Operador Um'});
+  });
+
+  await t.test('virada automática: caixa de 31/12 fechado depois da virada nunca gera fechamento; caixa de 01/01 gera', async()=>{
+    if (['2026-12-31','2027-01-01'].includes(session.diaOperacional)) return; // datas já usadas pelos testes reais acima
+    const executor=(await get('SELECT id FROM executores WHERE usuario_id=?',[cashier.id])).id;
+    for (const [data,abertoEm,teste] of [['2026-12-31','2027-01-01T02:59:59.000Z',true],['2027-01-01','2027-01-01T03:00:00.000Z',false]]) {
+      const id=await run("INSERT INTO caixas_sessoes(loja_id,local_id,usuario_id,loja_nome,local_nome,usuario_nome,saldo_inicial,aberto_em) VALUES(1,1,?,'Matriz','Área de Venda','Caixa Teste',0,?)",[cashier.id,abertoEm]);
+      for (const acao of ['ABERTURA_PDV_MATRIZ','OPERADOR_CAIXA']) await run("INSERT INTO auditoria_operacoes(executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES(?,?,'PDV',?,'caixas_sessoes',?,'Operador Um')",[executor,cashier.id,acao,id]);
+      const venda=await run("INSERT INTO vendas(loja_id,local_id,usuario_id,executor_id,status,valor_total,caixa_sessao_id,criado_em) VALUES(1,1,?,?,'CONCLUIDA',17,?,?)",[cashier.id,executor,id,abertoEm]);
+      await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES(?,'PIX',17)",[venda]);
+      const linha=(await request('/api/vendas-gestao?lojaId=1',admin)).vendas.find(v=>v.id===venda);
+      assert.equal(linha.modoTeste,teste);
+      const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',conferidos:{PIX:17}});
+      assert.equal(fechamento.sessao.modoTeste,teste);
+      assert.equal(fechamento.resumo.totalVendas,17);
+      if(teste) assert.equal(fechamento.fechamentoDiario,null);
+      else assert.equal(fechamento.fechamentoDiario.totalInformado,17);
+    }
   });
 
 });

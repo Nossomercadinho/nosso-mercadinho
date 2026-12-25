@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz, operadorVendaAuditada } from '../domain/pdv-operacao';
+import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv } from '../domain/pdv-operacao';
 import { buscarFechamento, salvarFechamento } from './fechamento-diario.service';
 import { UsuarioAcesso, lojaPermitida, listarLojasPermitidas, obterUsuarioAcesso } from './acessos.service';
 
@@ -233,7 +233,7 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
   const ehMatriz = await matriz(Number(sessao.lojaId));
-  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, legado: await matriz(Number(sessao.lojaId)) && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -315,7 +315,7 @@ export async function abrirCaixa(usuario: UsuarioAcesso, dados: any) {
     if (pdvExclusivoMatriz() && !ehMatriz) throw new Error('A abertura do PDV é exclusiva da Matriz.');
     if (ehMatriz) await exigirLoginCaixa(lojaId,atual.id);
     const operador = ehMatriz ? operadorValido(dados.operador, await operadoresMatriz(lojaId)) : null;
-    if (ehMatriz) {
+    if (ehMatriz && !modoTestePdv()) {
       const fechamento = await buscarFechamento(diaPdv(),lojaId);
       if (fechamento && !String(fechamento.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV)) throw new Error('Já existe fechamento manual de hoje. Inicie o PDV em data sem fechamento manual ou concilie com a administração.');
     }
@@ -353,6 +353,7 @@ export async function movimentarCaixa(usuario: UsuarioAcesso, id: number, dados:
 }
 async function fechamentoAutomatico(sessao: any, usuario: UsuarioAcesso) {
   const dataReferencia = diaPdv(sessao.abertoEm);
+  if (modoTestePdv(sessao.abertoEm)) return null;
   const atual = await buscarFechamento(dataReferencia, Number(sessao.lojaId));
   if (atual && !String(atual.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV)) throw new Error('Já existe fechamento manual nesta data. A administração deve conciliá-lo antes de fechar o PDV; nenhum histórico foi alterado.');
   const limite = new Date(dataReferencia + 'T00:00:00.000Z');
