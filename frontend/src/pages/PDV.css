@@ -586,7 +586,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #e96d0b;
+  background: #087f38;
   color: #fff;
   border: 0;
   border-radius: 8px;
@@ -1111,13 +1111,13 @@
 .pos .pos-scanner-field:focus-within { border-color: #075fc8; box-shadow: 0 0 0 2px #bfdbfe; }
 .pos .pos-scanner-field input { color: #10243c; font-size: 19px !important; font-weight: 600; }
 .pos .pos-scanner-field input::placeholder { color: #536277; opacity: 1; font-weight: 500; }
-.pos .pos-scanner-field button, .pos .pos-charge, .pos .cash-open-submit {
+.pos .pos-scanner-field button, .pos .cash-open-submit {
   background: #b9380b;
   color: #fff;
   font-weight: 750 !important;
 }
 .pos .pos-scanner-field button { font-size: 15px; }
-.pos .pos-scanner-field button:hover, .pos .pos-charge:not(:disabled):hover { background: #9a3412; }
+.pos .pos-scanner-field button:hover { background: #9a3412; }
 .pos .pos-scanner > small { font-size: 13px; color: #334155; }
 .pos .pos-cart-heading, .pos .pos-cart-footer { background: #e7eef6; border-color: #b6c5d5; }
 .pos .pos-cart-heading h2 > span { color: #1e3a5f; background: #d5e2f0; font-weight: 750; font-size: 14px; }
@@ -1172,7 +1172,13 @@
 .pos .pos-cash strong { color: #166534; font-size: 23px; }
 .pos .pos-credit-selected, .pos .pos-credit-selected strong, .pos .pos-credit-selected small,
 .pos .pos-client-results strong, .pos .pos-client-results small { color: #243b53; font-size: 14px; }
-.pos .pos-charge { font-size: 18px !important; }
+.pos .pos-charge {
+  background: #087f38;
+  color: #fff;
+  font-size: 18px !important;
+  font-weight: 750 !important;
+}
+.pos .pos-charge:not(:disabled):hover { background: #07652e; }
 .pos .pos-charge:disabled { color: #475569; background: #dbe4ee; border: 1px solid #a0b0c2; opacity: 1; }
 .pos .pos-checkout-note { color: #40546a; font-size: 12px; }
 .pos .pos-alert, .pos .pos-success { font-size: 15px; font-weight: 600; }
