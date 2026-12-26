@@ -54,3 +54,11 @@ export function operadorVendaAuditada(descricao: unknown) {
   const m = descricao.match(/ Operador: (.+)\.$/s);
   return m && m[1] !== 'login' ? m[1] : null;
 }
+
+// Códigos internos não comerciais. Somente estes itens aceitam valor total livre.
+export const HORTIFRUTI_PDV = ['Batata','Limão','Laranja','Tomate','Alho','Cebola'].map((nome,i)=>({nome,ean:'991'+String(i+1).padStart(16,'0')}));
+export const hortifrutiPdv = (ean:unknown) => HORTIFRUTI_PDV.find(p=>p.ean===String(ean));
+export function podeCadastrarClientePdv(operador:unknown) {
+  const nome=String(operador||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^\s*\d+\s*[-–.]\s*/,'').trim().toUpperCase();
+  return nome==='MARCOS' || nome==='ANA FLAVIA';
+}

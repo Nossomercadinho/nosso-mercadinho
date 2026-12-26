@@ -164,12 +164,12 @@ test('mercado ativo isola clientes, fornecedores, financeiro e NF-e mesmo para a
     const payload={operador:'Operador Teste',itens:[{produtoId:productCommon,quantidade:1}],pagamentos:[{forma:'A_PRAZO',valor:10}],cliente:{id:only2.id,nome:only2.nome,cpf:only2.cpf,telefone:only2.telefone}};
     await request('/vendas',store2,'POST',payload,400);
     await request('/vendas',store2,'POST',{...payload,cliente:{id:customer.id,nome:customer.nome,cpf:customer.cpf,telefone:customer.telefone}},201);
-    assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND loja_id=1',[productCommon])).quantidade,-1);
+    assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND loja_id=1',[productCommon]))?.quantidade,session.modoTeste ? undefined : -1);
     assert.equal((await get('SELECT COUNT(*) AS total FROM estoque_saldos WHERE produto_id=? AND loja_id=?',[productCommon,store2])).total,0);
     const active1=(await request('/clientes-prazo',1)).clientes.find(c=>c.id===customer.id);
     const active2=(await request('/clientes-prazo',store2)).clientes.find(c=>c.id===customer.id);
-    assert.equal(active1.saldoDevedor,10);assert.equal(active2.saldoDevedor,0);
-    assert.equal(active1.limiteDisponivel,490);assert.equal(active2.limiteDisponivel,490);
+    assert.equal(active1.saldoDevedor,session.modoTeste ? 0 : 10);assert.equal(active2.saldoDevedor,0);
+    assert.equal(active1.limiteDisponivel,session.modoTeste ? 500 : 490);assert.equal(active2.limiteDisponivel,session.modoTeste ? 500 : 490);
     await request(`/caixas/${session.id}/fechar`,store2,'POST',{valorContado:0,operador:'Operador Teste'});
   });
   await t.test('NF-e associa fornecedor somente à ativa e movimentos ficam no destino da nota',async()=>{

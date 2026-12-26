@@ -11,8 +11,8 @@ const API = '/api';
 type Cliente = {
   id: number;
   nome: string;
-  cpf: string;
-  telefone: string;
+  cpf: string | null;
+  telefone: string | null;
   quantidadeCompras?: number;
   totalComprado?: number;
   totalPago?: number;
@@ -57,7 +57,7 @@ function dataHora(valor: string) {
   return Number.isNaN(d.getTime()) ? valor : d.toLocaleString('pt-BR');
 }
 
-function cpfFormatado(cpf: string) {
+function cpfFormatado(cpf: string | null) {
   const d = String(cpf || '').replace(/\D/g, '');
   if (d.length !== 11) return cpf || '-';
   return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
@@ -590,7 +590,7 @@ export default function ClientesPrazo() {
       <Dialog open={novoCliente} title="Novo cliente" close={() => { if (!salvandoCadastro) setNovoCliente(false); }}><form className="cp-register-form" onSubmit={cadastrarCliente}>
         <p>Cadastro vinculado a <strong>{lojaAtiva?.nome}</strong>. Se o CPF já existir, o cliente será associado a esta loja.</p>
         <label>Nome completo<input autoFocus required maxLength={120} value={cadastro.nome} onChange={event => setCadastro({ ...cadastro, nome: event.target.value })} /></label>
-        <div className="cp-register-grid"><label>CPF<input required inputMode="numeric" maxLength={14} value={cadastro.cpf} onChange={event => setCadastro({ ...cadastro, cpf: event.target.value })} placeholder="000.000.000-00" /></label><label>Telefone<input required type="tel" maxLength={20} value={cadastro.telefone} onChange={event => setCadastro({ ...cadastro, telefone: event.target.value })} placeholder="(00) 00000-0000" /></label></div>
+        <div className="cp-register-grid"><label>CPF (opcional)<input inputMode="numeric" maxLength={14} value={cadastro.cpf} onChange={event => setCadastro({ ...cadastro, cpf: event.target.value })} placeholder="000.000.000-00" /></label><label>Telefone (opcional)<input type="tel" maxLength={20} value={cadastro.telefone} onChange={event => setCadastro({ ...cadastro, telefone: event.target.value })} placeholder="(00) 00000-0000" /></label></div>
         <label>Limite inicial de crédito<input type="number" required min="0" step="0.01" inputMode="decimal" value={cadastro.limiteCredito} onChange={event => setCadastro({ ...cadastro, limiteCredito: event.target.value })} /><small>Zero mantém as vendas a prazo bloqueadas. Para CPF existente, o limite atual é preservado.</small></label>
         {erroCadastro && <div className="cp-alert" role="alert">{erroCadastro}</div>}
         <div className="cp-register-actions"><button type="button" className="secondary-button" disabled={salvandoCadastro} onClick={() => setNovoCliente(false)}>Cancelar</button><button type="submit" className="primary-button" disabled={salvandoCadastro}>{salvandoCadastro ? 'Salvando...' : 'Salvar cliente'}</button></div>

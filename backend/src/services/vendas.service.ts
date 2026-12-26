@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv, vendaTesteSql } from '../domain/pdv-operacao';
+import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv, vendaTesteSql, hortifrutiPdv, podeCadastrarClientePdv } from '../domain/pdv-operacao';
 import db from '../database/database';
 import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao, exigirConferenciaEmDia, exigirLoginCaixa } from './caixas.service';
 import { garantirVinculosCadastros, exigirCadastroNaLoja, vincularCadastroNaLoja } from './cadastros-lojas.service';
@@ -16,6 +16,7 @@ type ItemVendaEntrada = {
   quantidade: number | string;
   ajustePreco?: AjustePreco; // compatibilidade de clientes em atualização
   ajustePrecoId?: number;
+  valorHortifruti?: number;
 };
 
 type PagamentoVendaEntrada = {
@@ -40,6 +41,7 @@ type CriarVendaPayload = {
   itens: ItemVendaEntrada[];
   pagamentos: PagamentoVendaEntrada[];
   observacao?: string;
+  autorizarExcessoCredito?: boolean;
   cliente?: ClientePrazoEntrada;
 };
 
@@ -103,6 +105,7 @@ export async function ajustarPrecoMatrizPdv(lojaId:number,localId:number,dados:a
     await exigirLoginCaixa(lojaId,usuarioId);
     await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
     const produto = await get<any>("SELECT p.id,p.ean,p.nome,pl.preco_venda FROM produtos p JOIN produtos_lojas pl ON pl.produto_id=p.id WHERE p.id=? AND p.ativo=1 AND pl.loja_id=? AND pl.ativo=1",[produtoId,lojaId]);
+    if (produto && hortifrutiPdv(produto.ean)) throw new Error('Hortifruti não possui preço fixo. Informe o valor na venda.');
     if (!produto || arredondar(numero(produto.preco_venda))!==ajuste.precoAnterior) throw new Error('O preço do catálogo mudou. Remova o produto e adicione novamente para conferir o preço atual.');
     const atualizado = await run("UPDATE produtos_lojas SET preco_venda=?,precos_personalizados=1,atualizado_em=CURRENT_TIMESTAMP WHERE produto_id=? AND loja_id=? AND ativo=1 AND ROUND(preco_venda * 100)=?",[ajuste.novoPreco,produtoId,lojaId,Math.round(ajuste.precoAnterior*100)]);
     if (atualizado.changes!==1) throw new Error('Preço alterado por outro usuário. Confira o valor atual.');
@@ -114,6 +117,11 @@ export async function ajustarPrecoMatrizPdv(lojaId:number,localId:number,dados:a
 export async function ajustesPrecoDaVenda(vendaId: number) {
   const linhas = await all<any>("SELECT id,descricao,criado_em AS criadoEm FROM auditoria_operacoes WHERE modulo='PDV' AND acao='AJUSTE_PRECO' AND entidade='vendas' AND entidade_id=? ORDER BY id", [vendaId]);
   return linhas.map(({id,descricao,criadoEm})=>({...JSON.parse(descricao),id,criadoEm}));
+}
+
+export async function autorizacaoCreditoDaVenda(vendaId:number) {
+  const registro=await get<any>("SELECT descricao,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='AUTORIZACAO_EXCESSO_CREDITO' AND entidade='vendas' AND entidade_id=? ORDER BY id DESC LIMIT 1",[vendaId]);
+  return registro ? {...JSON.parse(registro.descricao),data:registro.data} : null;
 }
 
 export function normalizarFormaPagamento(valor: unknown) {
@@ -134,8 +142,8 @@ async function prepararEstruturaAPrazo() {
     CREATE TABLE IF NOT EXISTS clientes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       nome TEXT NOT NULL,
-      cpf TEXT NOT NULL UNIQUE,
-      telefone TEXT NOT NULL,
+      cpf TEXT UNIQUE,
+      telefone TEXT,
       limite_credito REAL NOT NULL DEFAULT 0,
       ativo INTEGER NOT NULL DEFAULT 1,
       criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -252,14 +260,15 @@ async function obterOuCadastrarClientePrazo(cliente: ClientePrazoEntrada, lojaId
 export async function cadastrarClientePrazoPdv(lojaId:number,localId:number,dados:any,usuarioId:number,executorId:number,caixaSessaoId:number,operador:string) {
   await garantirEstruturaAPrazo();
   await garantirVinculosCadastros();
-  const nome = String(dados.nome || '').trim(), cpf = somenteNumeros(dados.cpf), telefone = somenteNumeros(dados.telefone);
-  if (nome.length < 3 || nome.length > 150 || cpf.length !== 11 || telefone.length < 10 || telefone.length > 11) throw new Error('Informe nome completo, CPF com 11 dígitos e telefone com DDD.');
+  const nome = String(dados.nome || '').trim(), cpf = somenteNumeros(dados.cpf) || null, telefone = somenteNumeros(dados.telefone) || null;
+  if (nome.length < 2 || nome.length > 150 || (cpf && cpf.length !== 11) || (telefone && (telefone.length < 10 || telefone.length > 11))) throw new Error('Informe o nome. CPF e telefone, se preenchidos, devem ser válidos.');
   return transacaoCaixa(async()=>{
     const sessao = await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id JOIN locais_estoque le ON le.id=cs.local_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO' AND l.ativo=1 AND le.ativo=1 AND le.permite_venda=1",[caixaSessaoId,usuarioId,lojaId,localId]);
     if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
     await exigirLoginCaixa(lojaId,usuarioId);
     await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
-    const existente = await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]);
+    if (!podeCadastrarClientePdv(operador)) throw new Error('Somente Marcos e Ana Flavia podem cadastrar clientes a prazo no PDV.');
+    const existente = cpf ? await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]) : undefined;
     if (existente) throw new Error('CPF já cadastrado. Pesquise o cliente ou solicite ajuda à administração.');
     // Não aceite limite informado pelo PDV nem reative/altere clientes existentes.
     const novo = await run('INSERT INTO clientes(nome,cpf,telefone,limite_credito,ativo) VALUES (?,?,?,0,1)',[nome,cpf,telefone]);
@@ -362,7 +371,8 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
     nome: String(produto.nome),
     marca: produto.marca || null,
     foto: produto.foto || null,
-    precoVenda: numero(produto.preco_venda),
+    precoVenda: matriz && hortifrutiPdv(produto.ean) ? 0 : numero(produto.preco_venda),
+    precoVariavel: Boolean(matriz && hortifrutiPdv(produto.ean)),
     unidadeMedida: produto.unidade_medida || null,
     quantidadeDisponivel: numero(produto.quantidade),
   };
@@ -430,16 +440,36 @@ export async function pesquisarProdutosPdv(
     nome: String(produto.nome),
     marca: produto.marca || null,
     foto: produto.foto || null,
-    precoVenda: numero(produto.preco_venda),
+    precoVenda: matriz && hortifrutiPdv(produto.ean) ? 0 : numero(produto.preco_venda),
+    precoVariavel: Boolean(matriz && hortifrutiPdv(produto.ean)),
     unidadeMedida: produto.unidade_medida || null,
     quantidadeDisponivel: numero(produto.quantidade),
   }));
+}
+
+export async function prepararHortifrutiPdv(lojaId:number,localId:number,dados:any,usuarioId:number,caixaSessaoId:number,operador:string) {
+  const horti=hortifrutiPdv(dados.ean);
+  if (!horti) throw new Error('Hortifruti inválido.');
+  await garantirPrecosCatalogoLoja();
+  return transacaoCaixa(async()=>{
+    const sessao=await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO'",[caixaSessaoId,usuarioId,lojaId,localId]);
+    if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Confirme o operador do caixa da Matriz.');
+    await exigirLoginCaixa(lojaId,usuarioId);
+    await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
+    await run("INSERT INTO produtos (ean,nome,unidade_medida,preco_custo,preco_venda) VALUES (?,?, 'UN',0,0) ON CONFLICT(ean) DO NOTHING",[horti.ean,horti.nome]);
+    const produto=await get<any>('SELECT id,nome,ativo FROM produtos WHERE ean=?',[horti.ean]);
+    if (!produto || produto.nome!==horti.nome || Number(produto.ativo)!==1) throw new Error('Cadastro de hortifruti indisponível. Solicite revisão administrativa.');
+    await run("INSERT INTO produtos_lojas(produto_id,loja_id,preco_venda,precos_personalizados,ativo) VALUES (?,?,0,1,1) ON CONFLICT(produto_id,loja_id) DO NOTHING",[produto.id,lojaId]);
+    if (!await get("SELECT produto_id FROM produtos_lojas WHERE produto_id=? AND loja_id=? AND ativo=1",[produto.id,lojaId])) throw new Error('Hortifruti desativado na Matriz.');
+    return buscarProdutoPdv(horti.ean,lojaId,localId);
+  });
 }
 
 export async function cadastrarPrecoPdv(lojaId: number, localId: number, dados: any, usuarioId: number, executorId: number, caixaSessaoId: number, operador: string) {
   await garantirPrecosCatalogoLoja();
   const semCodigo = dados.semCodigo === true;
   let ean = String(dados.ean || '').trim();
+  if (hortifrutiPdv(ean)) throw new Error('Use a opção Hortifruti para informar o preço da venda.');
   const nome = String(dados.nome || '').trim().replace(/\s+/g, ' ');
   const venda = Number(dados.precoVenda), custo = dados.precoCusto === '' || dados.precoCusto == null ? null : Number(dados.precoCusto);
   if ((semCodigo ? Boolean(ean) : !/^\d{1,20}$/.test(ean)) ||
@@ -535,7 +565,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
     throw new Error('Este local não está habilitado para vendas.');
   }
 
-  const agrupados = new Map<number, {quantidade: number; ajuste: AjustePreco | null; ajustePrecoId: number | null}>();
+  const agrupados = new Map<number, {quantidade: number; ajuste: AjustePreco | null; ajustePrecoId: number | null; valorHortifruti: number | null}>();
   for (const item of dados.itens) {
     const produtoId = Number(item.produtoId);
     const quantidade = numero(item.quantidade);
@@ -543,9 +573,12 @@ export async function criarVenda(dados: CriarVendaPayload) {
     const ajuste = validarAjustePreco(item.ajustePreco);
     const ajustePrecoId = item.ajustePrecoId == null ? null : Number(item.ajustePrecoId);
     if (ajustePrecoId !== null && (!Number.isSafeInteger(ajustePrecoId) || ajustePrecoId < 1 || ajuste)) throw new Error('Registro do ajuste de preço inválido.');
+    const valorHortifruti=item.valorHortifruti==null ? null : item.valorHortifruti;
+    if (valorHortifruti!==null && (typeof valorHortifruti!=='number' || !Number.isFinite(valorHortifruti) || valorHortifruti<0.01 || valorHortifruti>999999999.99 || Math.abs(valorHortifruti*100-Math.round(valorHortifruti*100))>0.0001 || quantidade!==1 || ajuste || ajustePrecoId!==null)) throw new Error('Informe o valor total do hortifruti, positivo e com até duas casas decimais.');
     const anterior = agrupados.get(produtoId);
+    if (anterior && (valorHortifruti!==null || anterior.valorHortifruti!==null)) throw new Error('Agrupe o valor total do hortifruti em um único item.');
     if (anterior && (JSON.stringify(anterior.ajuste) !== JSON.stringify(ajuste) || anterior.ajustePrecoId !== ajustePrecoId)) throw new Error('O mesmo produto precisa ter um único ajuste de preço na venda.');
-    agrupados.set(produtoId, {quantidade:(anterior?.quantidade || 0) + quantidade, ajuste, ajustePrecoId});
+    agrupados.set(produtoId, {quantidade:(anterior?.quantidade || 0) + quantidade, ajuste, ajustePrecoId, valorHortifruti});
   }
 
   return transacaoCaixa(async () => {
@@ -561,7 +594,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
     const itensPreparados: any[] = [];
     let total = 0;
 
-    for (const [produtoId, {quantidade, ajuste, ajustePrecoId}] of agrupados.entries()) {
+    for (const [produtoId, {quantidade, ajuste, ajustePrecoId, valorHortifruti}] of agrupados.entries()) {
       const produto = await get<any>(
         `
           SELECT
@@ -600,7 +633,9 @@ export async function criarVenda(dados: CriarVendaPayload) {
       const saldo = numero(produto.saldo);
 
       const precoCatalogo = arredondar(numero(produto.preco_venda));
-      if (precoCatalogo <= 0) throw new Error(`Preço inválido para ${produto.nome}.`);
+      const horti=Boolean(matriz && hortifrutiPdv(produto.ean));
+      if (horti ? valorHortifruti===null : valorHortifruti!==null) throw new Error(horti ? 'Informe o valor total do hortifruti.' : 'Preço avulso permitido somente para hortifruti da Matriz.');
+      if (!horti && precoCatalogo <= 0) throw new Error(`Preço inválido para ${produto.nome}.`);
       if (ajuste && !matriz) throw new Error('Ajuste de preço pelo PDV exclusivo da Matriz.');
       if (ajuste && ajuste.precoAnterior !== precoCatalogo) throw new Error(`O preço de ${produto.nome} mudou no catálogo. Remova e adicione o produto novamente antes de ajustá-lo.`);
       let ajusteAplicado: any = null;
@@ -610,7 +645,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
         if (!a || Number(a.produtoId)!==produtoId || Number(a.lojaId)!==dados.lojaId || Number(a.novoPreco)!==precoCatalogo) throw new Error(`O preço de ${produto.nome} mudou. Remova e adicione novamente.`);
         ajusteAplicado = {...a,ajustePrecoId,aplicadoEm:registro.criadoEm};
       }
-      const preco = ajuste ? ajuste.novoPreco : precoCatalogo;
+      const preco = horti ? valorHortifruti! : ajuste ? ajuste.novoPreco : precoCatalogo;
 
       const subtotal = arredondar(preco * quantidade);
       total = arredondar(total + subtotal);
@@ -623,6 +658,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
         preco,
         ajuste: ajuste && ajuste.novoPreco !== precoCatalogo ? ajuste : null,
         ajusteAplicado,
+        horti,
         subtotal,
         saldo,
         custoMedio: numero(produto.custo_medio),
@@ -666,14 +702,16 @@ export async function criarVenda(dados: CriarVendaPayload) {
     }
 
     let clienteId: number | null = null;
+    let autorizacaoCredito: any = null;
 
     if (vendaAPrazo) {
       if (!dados.cliente) {
         throw new Error(
-          'Informe nome, CPF e telefone do cliente para venda A PRAZO.'
+          'Selecione um cliente cadastrado para venda A PRAZO.'
         );
       }
 
+      if (matriz && !dados.cliente.id) throw new Error("Selecione um cliente cadastrado a prazo.");
       clienteId = await obterOuCadastrarClientePrazo(dados.cliente, dados.lojaId);
     }
 
@@ -686,17 +724,15 @@ export async function criarVenda(dados: CriarVendaPayload) {
     if (vendaAPrazo && clienteId) {
       const credito = await obterCreditoClientePrazo(clienteId);
 
-      if (credito.limiteCredito <= 0) {
-        throw new Error(
-          `Cliente ${credito.cliente.nome} está BLOQUEADO para venda A PRAZO: limite de crédito não definido.`
-        );
-      }
-
-      if (total > credito.limiteDisponivel + 0.009) {
-        const falta = arredondar(total - credito.limiteDisponivel);
-        throw new Error(
-          `Crédito insuficiente. Limite: R$ ${credito.limiteCredito.toFixed(2)} | Em aberto: R$ ${credito.saldoDevedor.toFixed(2)} | Disponível: R$ ${credito.limiteDisponivel.toFixed(2)} | Faltam: R$ ${falta.toFixed(2)}.`
-        );
+      const permitido=matriz && podeCadastrarClientePdv(dados.operador);
+      if (dados.autorizarExcessoCredito === true && !permitido) throw new Error('Somente Marcos e Ana Flavia podem autorizar venda acima do limite.');
+      if (credito.limiteCredito <= 0 || total > credito.limiteDisponivel + 0.009) {
+        const falta = arredondar(Math.max(0,total - credito.limiteDisponivel));
+        if (!permitido || dados.autorizarExcessoCredito !== true) {
+          if (credito.limiteCredito<=0) throw new Error(`Cliente ${credito.cliente.nome} está BLOQUEADO para venda A PRAZO: limite de crédito não definido.`);
+          throw new Error(`Crédito insuficiente. Limite: R$ ${credito.limiteCredito.toFixed(2)} | Em aberto: R$ ${credito.saldoDevedor.toFixed(2)} | Disponível: R$ ${credito.limiteDisponivel.toFixed(2)} | Faltam: R$ ${falta.toFixed(2)}.`);
+        }
+        autorizacaoCredito={clienteId,operador:dados.operador,limiteCredito:credito.limiteCredito,saldoDevedor:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel,valorVenda:total,excesso:falta,modoTeste};
       }
     }
 
@@ -725,6 +761,8 @@ export async function criarVenda(dados: CriarVendaPayload) {
         dados.caixaSessaoId,
       ]
     );
+
+    if (autorizacaoCredito) await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AUTORIZACAO_EXCESSO_CREDITO','vendas',?,?)",[dados.executorId,dados.usuarioId,venda.lastID,JSON.stringify(autorizacaoCredito)]);
 
     for (const item of itensPreparados) {
       await run(
@@ -762,6 +800,10 @@ export async function criarVenda(dados: CriarVendaPayload) {
       }
       if (item.ajusteAplicado) {
         await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_PRECO','vendas',?,?)",[dados.executorId,dados.usuarioId,venda.lastID,JSON.stringify({...item.ajusteAplicado,quantidade:item.quantidade})]);
+      }
+      if (item.horti) {
+        await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','VALOR_HORTIFRUTI','vendas',?,?)",[dados.executorId,dados.usuarioId,venda.lastID,JSON.stringify({produtoId:item.produtoId,produto:item.nome,valor:item.preco,operador:dados.operador,lojaId:dados.lojaId})]);
+        continue; // Valor total não informa peso/quantidade física.
       }
       if (modoTeste) continue; // Teste registra o item, mas não altera estoque real.
       let saldoRegistro = await get<any>(

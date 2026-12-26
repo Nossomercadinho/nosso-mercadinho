@@ -1,4 +1,4 @@
-import db from '../database/database';
+import db, { bancoCliente } from '../database/database';
 import { contextoLojas, escopoLojaSql, obterLojaAtivaId } from './escopo-lojas.service';
 export const executarCadastro = (sql: string, params: any[] = []) => new Promise<{
     lastID: number;
@@ -20,8 +20,33 @@ export function garantirVinculosCadastros() {
 }
 async function preparar() {
     await executarCadastro(`CREATE TABLE IF NOT EXISTS clientes (id INTEGER PRIMARY KEY AUTOINCREMENT,nome TEXT NOT NULL,
-    cpf TEXT NOT NULL UNIQUE,telefone TEXT NOT NULL,limite_credito REAL NOT NULL DEFAULT 0,ativo INTEGER NOT NULL DEFAULT 1,
+    cpf TEXT UNIQUE,telefone TEXT,limite_credito REAL NOT NULL DEFAULT 0,ativo INTEGER NOT NULL DEFAULT 1,
     criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+    // Migração local de instalações SQLite antigas. A produção usa migration SQL PostgreSQL.
+    if (bancoCliente==='sqlite') {
+        const colunas=await listarCadastro<any>('PRAGMA table_info(clientes)');
+        if (colunas.some(c=>['cpf','telefone'].includes(c.name) && c.notnull)) {
+            const tabela=await consultarCadastro<any>("SELECT sql FROM sqlite_master WHERE type='table' AND name='clientes'");
+            const objetos=await listarCadastro<any>("SELECT sql FROM sqlite_master WHERE tbl_name='clientes' AND type IN ('index','trigger') AND sql IS NOT NULL");
+            const seq=await consultarCadastro<any>("SELECT seq FROM sqlite_sequence WHERE name='clientes'");
+            const nomes=colunas.map(c=>'"'+String(c.name).replace(/"/g,'""')+'"').join(',');
+            const ddl=String(tabela?.sql||'').replace(/^CREATE TABLE (?:IF NOT EXISTS )?["`]?clientes["`]?/i,'CREATE TABLE clientes_novo').replace(/(cpf|telefone)\s+TEXT\s+NOT\s+NULL/gi,'$1 TEXT');
+            if (!ddl.startsWith('CREATE TABLE clientes_novo')) throw new Error('Estrutura local de clientes desconhecida.');
+            await executarCadastro('PRAGMA foreign_keys=OFF');
+            try {
+                await executarCadastro('BEGIN IMMEDIATE');
+                await executarCadastro(ddl);
+                await executarCadastro('INSERT INTO clientes_novo ('+nomes+') SELECT '+nomes+' FROM clientes');
+                await executarCadastro('DROP TABLE clientes');
+                await executarCadastro('ALTER TABLE clientes_novo RENAME TO clientes');
+                if (seq) await executarCadastro("UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='clientes'",[seq.seq]);
+                for (const obj of objetos) await executarCadastro(obj.sql);
+                if ((await listarCadastro('PRAGMA foreign_key_check')).length) throw new Error('Falha de integridade na migração local de clientes.');
+                await executarCadastro('COMMIT');
+            } catch(e) { await executarCadastro('ROLLBACK').catch(()=>{}); throw e; }
+            finally { await executarCadastro('PRAGMA foreign_keys=ON'); }
+        }
+    }
     await executarCadastro(`CREATE TABLE IF NOT EXISTS clientes_lojas (cliente_id INTEGER NOT NULL REFERENCES clientes(id),
     loja_id INTEGER NOT NULL REFERENCES lojas(id), criado_em TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(cliente_id,loja_id))`);
     await executarCadastro(`CREATE TABLE IF NOT EXISTS fornecedores_lojas (fornecedor_id INTEGER NOT NULL REFERENCES fornecedores(id),

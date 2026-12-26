@@ -24,13 +24,13 @@
         {
           "name": "cpf",
           "type": "text",
-          "nullable": false,
+          "nullable": true,
           "default": null
         },
         {
           "name": "telefone",
           "type": "text",
-          "nullable": false,
+          "nullable": true,
           "default": null
         },
         {

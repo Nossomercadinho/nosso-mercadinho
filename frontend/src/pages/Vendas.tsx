@@ -635,6 +635,7 @@ export default function Vendas() {
                     </div>)}
                   </>}
 
+                  {detalhe.autorizacaoCredito && <><h3>Autorização de crédito acima do limite</h3><p><strong>{detalhe.autorizacaoCredito.operador}</strong> · {dataHora(detalhe.autorizacaoCredito.data)}</p><p>Limite: {moeda(detalhe.autorizacaoCredito.limiteCredito)} · Em aberto: {moeda(detalhe.autorizacaoCredito.saldoDevedor)} · Acima do disponível: {moeda(detalhe.autorizacaoCredito.excesso)}</p></>}
                   <h3>Pagamento</h3>
                   {(detalhe.pagamentos || []).map((p: any) => (
                     <p key={p.id}>

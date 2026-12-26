@@ -1307,3 +1307,11 @@
 .pos .pos-new-client { display:block; width:100%; min-height:38px; margin-top:6px; border:2px solid #1d4ed8; border-radius:7px; background:#eff6ff; color:#1e40af; font-size:16px; font-weight:700; cursor:pointer; }
 .pos .pos-new-client:hover { background:#dbeafe; }
 .pos .pos-client-blocked { color:#a12d13; font-weight:700; }
+
+.pos .pos-horti-button { min-height:35px; flex:1; color:#fff; background:#166534; border:1px solid #14532d; border-radius:7px; padding:5px 12px; font-size:16px; font-weight:750; cursor:pointer; }
+.pos .pos-horti-button:disabled {opacity:.5;}
+.pos-horti-grid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;}
+.pos-horti-grid button {padding:12px 5px; color:#14532d; background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; font-size:17px; font-weight:750;}
+.pos-horti-grid button.selected {background:#166534;color:white;}
+.pos .pos-credit-values {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:5px;font-size:12px;}
+.pos .pos-credit-values b {display:block;color:#172b43;font-size:15px;}

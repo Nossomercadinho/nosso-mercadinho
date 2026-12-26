@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { consultarNomeProdutoExterno } from '../services/consulta-ean.service';
+import { consultarProdutoExterno } from '../services/consulta-ean.service';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
-import { buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
+import { buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, prepararHortifrutiPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida } from '../services/acessos.service';
 import { exigirSessaoAberta, obterExecutorUsuario } from '../services/caixas.service';
 
@@ -49,8 +49,8 @@ router.get('/pdv/consulta-ean/:ean', autorizarModulo('pdv'), async (req: Request
     if (!sessao.matriz || !/^\d{1,20}$/.test(ean)) throw new Error('Consulta disponível para o caixa da Matriz.');
     const produto = await buscarProdutoPdv(ean, lojaId, localId);
     if (produto.id) return res.json({ sucesso: true, nome: produto.nome, origem: 'catalogo' });
-    const nome = await consultarNomeProdutoExterno(ean);
-    res.json({ sucesso: true, nome, origem: nome ? 'Open Food Facts' : null });
+    const sugestao = await consultarProdutoExterno(ean);
+    res.json({ sucesso: true, nome:sugestao?.nome ?? null, origem:sugestao?.origem ?? null });
   } catch(e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
 });
 router.post('/pdv/cadastro-rapido', autorizarModulo('pdv'), async (req: RequestAutenticada,res) => {
@@ -59,6 +59,13 @@ router.post('/pdv/cadastro-rapido', autorizarModulo('pdv'), async (req: RequestA
     const executor = await obterExecutorUsuario(acesso);
     res.json({ sucesso: true, produto: await cadastrarPrecoPdv(lojaId,localId,req.body,acesso.id,executor.id,sessao.id,req.body?.operador) });
   } catch(e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.post('/pdv/hortifruti', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{
+  try {
+    const {acesso,sessao,lojaId,localId}=await destinoPdv(req);
+    const produto=await prepararHortifrutiPdv(lojaId,localId,req.body || {},acesso.id,sessao.id,req.body?.operador);
+    res.json({sucesso:true,produto});
+  } catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.post('/pdv/clientes-prazo', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{
   try {
@@ -86,6 +93,7 @@ router.post('/', autorizarModulo('pdv'), async (req: RequestAutenticada, res) =>
       itens: Array.isArray(req.body?.itens) ? req.body.itens : [],
       pagamentos: Array.isArray(req.body?.pagamentos) ? req.body.pagamentos : [],
       observacao: req.body?.observacao,
+      autorizarExcessoCredito: req.body?.autorizarExcessoCredito === true,
       cliente: req.body?.cliente ? {
         id: Number(req.body.cliente.id || 0) || undefined,
         nome: String(req.body.cliente.nome || ''), cpf: String(req.body.cliente.cpf || ''), telefone: String(req.body.cliente.telefone || ''),

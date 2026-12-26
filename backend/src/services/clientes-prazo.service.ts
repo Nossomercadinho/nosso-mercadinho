@@ -48,8 +48,8 @@ async function garantirEstrutura() {
     CREATE TABLE IF NOT EXISTS clientes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       nome TEXT NOT NULL,
-      cpf TEXT NOT NULL UNIQUE,
-      telefone TEXT NOT NULL,
+      cpf TEXT UNIQUE,
+      telefone TEXT,
       limite_credito REAL NOT NULL DEFAULT 0,
       ativo INTEGER NOT NULL DEFAULT 1,
       criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -140,6 +140,7 @@ export async function listarClientesPrazo(termo = '') {
         COALESCE(SUM(cr.valor_original), 0) AS totalComprado,
         COALESCE(SUM(cr.valor_pago), 0) AS totalPago,
         COALESCE(SUM(cr.saldo), 0) AS saldoDevedor,
+        COALESCE((SELECT SUM(cr_global.saldo) FROM contas_receber cr_global WHERE cr_global.cliente_id = c.id), 0) AS saldoDevedorGlobal,
         MAX(0, COALESCE(c.limite_credito, 0) - COALESCE((SELECT SUM(cr_global.saldo) FROM contas_receber cr_global WHERE cr_global.cliente_id = c.id), 0)) AS limiteDisponivel,
         SUM(CASE WHEN cr.status = 'ABERTO' THEN 1 ELSE 0 END) AS contasAbertas,
         SUM(CASE WHEN cr.status = 'PARCIAL' THEN 1 ELSE 0 END) AS contasParciais
@@ -180,6 +181,7 @@ export async function buscarClientePrazoPorId(clienteId: number) {
         COALESCE(SUM(cr.valor_original), 0) AS totalComprado,
         COALESCE(SUM(cr.valor_pago), 0) AS totalPago,
         COALESCE(SUM(cr.saldo), 0) AS saldoDevedor,
+        COALESCE((SELECT SUM(cr_global.saldo) FROM contas_receber cr_global WHERE cr_global.cliente_id = c.id), 0) AS saldoDevedorGlobal,
         MAX(0, COALESCE(c.limite_credito, 0) - COALESCE((SELECT SUM(cr_global.saldo) FROM contas_receber cr_global WHERE cr_global.cliente_id = c.id), 0)) AS limiteDisponivel
       FROM clientes c
       LEFT JOIN contas_receber cr
@@ -434,11 +436,11 @@ export async function cadastrarClientePrazo(dados: any) {
   await garantirEstrutura();
   return comBloqueioBanco(async () => {
     const lojaId = lojaCadastroAtual(dados.lojaId);
-    const nome = String(dados.nome || '').trim(), cpf = somenteNumeros(dados.cpf), telefone = somenteNumeros(dados.telefone);
-    if (nome.length < 3 || cpf.length !== 11 || telefone.length < 10 || telefone.length > 11) throw new Error('Informe nome, CPF com 11 dígitos e telefone válido.');
+    const nome = String(dados.nome || '').trim(), cpf = somenteNumeros(dados.cpf) || null, telefone = somenteNumeros(dados.telefone) || null;
+    if (nome.length < 2 || nome.length > 150 || (cpf && cpf.length !== 11) || (telefone && (telefone.length < 10 || telefone.length > 11))) throw new Error('Informe o nome. CPF e telefone, se preenchidos, devem ser válidos.');
     const limite = Number(dados.limiteCredito ?? 0);
     if (!Number.isFinite(limite) || limite < 0) throw new Error('Informe um limite de crédito válido.');
-    let cliente = await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]);
+    let cliente = cpf ? await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]) : undefined;
     if (!cliente) cliente = { id: (await run('INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES (?,?,?,?)',[nome,cpf,telefone,arredondar(limite)])).lastID };
     await vincularCadastroNaLoja('cliente', Number(cliente.id), lojaId);
     return (await buscarClientePrazoPorId(Number(cliente.id))).cliente;

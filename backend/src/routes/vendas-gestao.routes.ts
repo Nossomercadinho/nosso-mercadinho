@@ -4,9 +4,9 @@ import {
   autorizarModulo,
 } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida, UsuarioAcesso } from '../services/acessos.service';
-import { FORMAS_PDV, operadorVendaAuditada, vendaTesteSql } from '../domain/pdv-operacao';
+import { FORMAS_PDV, operadorVendaAuditada, vendaTesteSql, hortifrutiPdv } from '../domain/pdv-operacao';
 import { garantirEstruturaCaixas, transacaoCaixa } from '../services/caixas.service';
-import { normalizarFormaPagamento, ajustesPrecoDaVenda } from '../services/vendas.service';
+import { normalizarFormaPagamento, ajustesPrecoDaVenda, autorizacaoCreditoDaVenda } from '../services/vendas.service';
 
 const router = Router();
 
@@ -469,7 +469,7 @@ router.get(
       venda.operador = operadorVendaAuditada(venda.operadorAuditoria);
       venda.modoTeste = Boolean(Number(venda.modoTeste));
       delete venda.operadorAuditoria;
-      res.json({ sucesso: true, venda, itens, pagamentos, correcoes, ajustesPreco: await ajustesPrecoDaVenda(id) });
+      res.json({ sucesso: true, venda, itens, pagamentos, correcoes, ajustesPreco: await ajustesPrecoDaVenda(id), autorizacaoCredito: await autorizacaoCreditoDaVenda(id) });
     } catch (error: any) {
       res.status(500).json({
         sucesso: false,
@@ -547,6 +547,7 @@ router.put(
             erro: `Quantidade inválida para ${item.descricao}.`,
           });
         }
+        if (hortifrutiPdv(item.ean) && quantidade!==Number(item.quantidade)) throw new Error("O hortifruti foi lançado pelo valor total e não admite alterar a quantidade.");
         novoTotal += quantidade * Number(item.preco_unitario);
       }
       novoTotal = arredondar(novoTotal);
@@ -614,7 +615,7 @@ router.put(
             ]
           );
 
-          if (!semBaixaEstoque && Math.abs(diferencaEstoque) > 0.000001) {
+          if (!semBaixaEstoque && !hortifrutiPdv(item.ean) && Math.abs(diferencaEstoque) > 0.000001) {
             let saldo = await get<any>(
               `
                 SELECT id
@@ -813,7 +814,7 @@ router.post(
       }
 
         const semBaixaEstoque = await vendaSemBaixaEstoque(id);
-        for (const item of semBaixaEstoque ? [] : itens) {
+        for (const item of semBaixaEstoque ? [] : itens.filter(i=>!hortifrutiPdv(i.ean))) {
           let saldo = await get<any>(
             `
               SELECT id FROM estoque_saldos
