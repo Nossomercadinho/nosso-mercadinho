@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { escopoLojaSql } from './escopo-lojas.service';
 import { garantirVinculosCadastros, cadastroVisivelSql, lojaCadastroAtual, vincularCadastroNaLoja } from './cadastros-lojas.service';
-import { comBloqueioBanco } from './caixas.service';
+import { comBloqueioBanco, transacaoCaixa, atualizarFechamentoAposRecebimento } from './caixas.service';
 
 function run(sql: string, params: any[] = []) {
   return new Promise<{ lastID: number; changes: number }>((resolve, reject) => {
@@ -330,7 +330,7 @@ async function registrarRecebimentoImpl(
     throw new Error('Informe um valor de recebimento maior que zero.');
   }
 
-  if (!formaPagamento) {
+  if (!['PIX','DINHEIRO','DEBITO','CREDITO','DEBITO_LARANJA','DEBITO_AMARELA','CREDITO_AMARELA','VALE_ALIMENTACAO','TRANSFERENCIA','OUTROS'].includes(formaPagamento)) {
     throw new Error('Informe a forma de pagamento.');
   }
 
@@ -370,9 +370,7 @@ async function registrarRecebimentoImpl(
     );
   }
 
-  await run('BEGIN IMMEDIATE TRANSACTION');
-
-  try {
+  return transacaoCaixa(async()=>{
     const novoValorPago = arredondar(numero(conta.valorPago) + valor);
     const novoSaldo = arredondar(Math.max(0, numero(conta.valorOriginal) - novoValorPago));
     const novoStatus = novoSaldo <= 0 ? 'PAGO' : 'PARCIAL';
@@ -414,7 +412,8 @@ async function registrarRecebimentoImpl(
       [novoValorPago, novoSaldo, novoStatus, conta.id]
     );
 
-    await run('COMMIT');
+    const venda=await get<any>('SELECT loja_id AS lojaId FROM vendas WHERE id=?',[conta.vendaId]);
+    if(venda) await atualizarFechamentoAposRecebimento(Number(venda.lojaId),dados.usuarioId);
 
     return {
       recebimentoId: recebimento.lastID,
@@ -424,12 +423,7 @@ async function registrarRecebimentoImpl(
       saldo: novoSaldo,
       status: novoStatus,
     };
-  } catch (error) {
-    try {
-      await run('ROLLBACK');
-    } catch {}
-    throw error;
-  }
+  });
 }
 
 export async function cadastrarClientePrazo(dados: any) {

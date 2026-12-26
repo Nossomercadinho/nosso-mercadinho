@@ -319,6 +319,10 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES (?,'A_PRAZO',15)",[anterior]);
     assert.equal(await get('SELECT id FROM contas_receber WHERE venda_id=?',[anterior]),undefined);
     const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{valorContado:5,operador:'Operador Um',conferidos:{DEBITO_LARANJA:4,CREDITO_AMARELA:6}});
+    assert.equal(novoFechamento.resumo.totalEntradas,10);
+    assert.equal(novoFechamento.resumo.totalAPrazo,10);
+    assert.equal(novoFechamento.resumo.maquininhaLaranja,4);
+    assert.equal(novoFechamento.resumo.maquininhaAmarela,6);
     const fd=novoFechamento.fechamentoDiario;
     if (nova.modoTeste) {
       assert.equal(fd,null);
@@ -326,7 +330,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
       assert.equal(await get('SELECT id FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',[nova.diaOperacional]),undefined);
       assert.equal((await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes,financeiroAntes);
     } else {
-    assert.equal(fd.totalInformado,50); assert.equal(fd.aPrazo,10); assert.equal(fd.debito,4); assert.equal(fd.credito,6);
+    assert.equal(fd.totalInformado,40); assert.equal(fd.aPrazo,0); assert.equal(fd.debito,4); assert.equal(fd.credito,6);
     const doc='FECHAMENTO-DIARIO-'+fd.id;
     assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
     assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_baixas fb JOIN financeiro_lancamentos fl ON fl.id=fb.lancamento_id WHERE fl.numero_documento=?',[doc])).total,0);
@@ -397,18 +401,26 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
   await t.test('virada automática: caixa de 31/12 fechado depois da virada nunca gera fechamento; caixa de 01/01 gera', async()=>{
     if (['2026-12-31','2027-01-01'].includes(session.diaOperacional)) return; // datas já usadas pelos testes reais acima
     const executor=(await get('SELECT id FROM executores WHERE usuario_id=?',[cashier.id])).id;
+    let contaTeste, clienteTeste;
     for (const [data,abertoEm,teste] of [['2026-12-31','2027-01-01T02:59:59.000Z',true],['2027-01-01','2027-01-01T03:00:00.000Z',false]]) {
       const id=await run("INSERT INTO caixas_sessoes(loja_id,local_id,usuario_id,loja_nome,local_nome,usuario_nome,saldo_inicial,aberto_em) VALUES(1,1,?,'Matriz','Área de Venda','Caixa Teste',0,?)",[cashier.id,abertoEm]);
       for (const acao of ['ABERTURA_PDV_MATRIZ','OPERADOR_CAIXA']) await run("INSERT INTO auditoria_operacoes(executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES(?,?,'PDV',?,'caixas_sessoes',?,'Operador Um')",[executor,cashier.id,acao,id]);
       const venda=await run("INSERT INTO vendas(loja_id,local_id,usuario_id,executor_id,status,valor_total,caixa_sessao_id,criado_em) VALUES(1,1,?,?,'CONCLUIDA',17,?,?)",[cashier.id,executor,id,abertoEm]);
       await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES(?,'PIX',17)",[venda]);
+      if(teste){
+        clienteTeste=await run("INSERT INTO clientes(nome,limite_credito) VALUES ('Cliente virada',100)");
+        const vendaPrazo=await run("INSERT INTO vendas(loja_id,local_id,usuario_id,executor_id,status,valor_total,caixa_sessao_id,criado_em,cliente_id) VALUES(1,1,?,?,'CONCLUIDA',10,?,?,?)",[cashier.id,executor,id,abertoEm,clienteTeste]);
+        await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES(?,'A_PRAZO',10)",[vendaPrazo]);
+        contaTeste=await run("INSERT INTO contas_receber(venda_id,cliente_id,valor_original,valor_pago,saldo,status) VALUES(?,?,10,3,7,'PARCIAL')",[vendaPrazo,clienteTeste]);
+        await run("INSERT INTO contas_receber_recebimentos(conta_receber_id,cliente_id,venda_id,valor,forma_pagamento,recebido_em) VALUES (?,?,?,3,'PIX','2027-01-01 15:00:00')",[contaTeste,clienteTeste,vendaPrazo]);
+      }
       const linha=(await request('/api/vendas-gestao?lojaId=1',admin)).vendas.find(v=>v.id===venda);
       assert.equal(linha.modoTeste,teste);
       const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',conferidos:{PIX:17}});
       assert.equal(fechamento.sessao.modoTeste,teste);
-      assert.equal(fechamento.resumo.totalVendas,17);
+      assert.equal(fechamento.resumo.totalVendas,teste?27:17);
       if(teste) assert.equal(fechamento.fechamentoDiario,null);
-      else assert.equal(fechamento.fechamentoDiario.totalInformado,17);
+      else {assert.equal(fechamento.fechamentoDiario.totalInformado,20);assert.equal(fechamento.fechamentoDiario.aPrazo,0);}
     }
   });
 
@@ -491,6 +503,12 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
 
     const hortiBody={ean:'9910000000000000004',operador:'01 - MARCOS'};
     const horti=(await request('/api/vendas/pdv/hortifruti',cashier.token,'POST',hortiBody)).produto;
+    const mussarela=(await request('/api/vendas/pdv/hortifruti',cashier.token,'POST',{ean:'9910000000000000007',operador:'01 - MARCOS'})).produto;
+    assert.equal(mussarela.nome,'Mussarela');assert.equal(mussarela.precoVariavel,true);
+    const outros=(await request('/api/vendas/pdv/hortifruti',cashier.token,'POST',{ean:'OUTROS',nome:'Queijo colonial pesado',operador:'01 - MARCOS'})).produto;
+    assert.equal(outros.nome,'Queijo colonial pesado');assert.equal(outros.precoVariavel,true);assert.match(outros.ean,/^992\d{16}$/);
+    assert.equal((await request('/api/vendas/pdv/hortifruti',cashier.token,'POST',{ean:'OUTROS',nome:'Queijo colonial pesado',operador:'01 - MARCOS'})).produto.id,outros.id);
+    assert.equal((await request('/api/vendas/pdv/produto/'+outros.ean,cashier.token)).produto.precoVariavel,true);
     assert.equal(horti.nome,'Tomate');assert.equal(horti.precoVariavel,true);assert.equal(horti.precoVenda,0);
     assert.equal((await request('/api/vendas/pdv/hortifruti',cashier.token,'POST',hortiBody)).produto.id,horti.id);
     const vendaHorti=(valor)=>({...saleM(1,'PIX',valor),itens:[{produtoId:horti.id,quantidade:1,valorHortifruti:valor}]});
@@ -514,6 +532,8 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const atualizada=await request('/api/vendas/pdv/ajustar-preco',cashier.token,'POST',payload(11));
     assert.equal(atualizada.produto.precoVenda,11);
     assert.ok(atualizada.ajustePrecoId);
+    const renomeada=await request('/api/vendas/pdv/ajustar-preco',cashier.token,'POST',{produtoId:productId,nomeAnterior:atualizada.produto.nome,nome:'Café teste renomeado',precoAnterior:11,novoPreco:11,operador:'01 - MARCOS'});
+    assert.equal(renomeada.produto.nome,'Café teste renomeado');assert.equal(renomeada.produto.precoVenda,11);assert.equal(renomeada.ajustePrecoId,null);
     assert.deepEqual(await get('SELECT COUNT(*) AS total FROM vendas'),ajustesAntes);
     assert.deepEqual(await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]),saldo);
     const hist=(await request('/api/caixas/'+aberta.id,admin)).ajustesPrecoHistorico;

@@ -13,7 +13,7 @@ import { flushSync } from "react-dom";
 import type { FormEvent } from "react";
 
 const API = "/api";
-const HORTIFRUTI = ['Batata','Limão','Laranja','Tomate','Alho','Cebola'].map((nome,i)=>({nome,ean:'991'+String(i+1).padStart(16,'0')}));
+const HORTIFRUTI = ['Batata','Limão','Laranja','Tomate','Alho','Cebola','Mussarela','Presunto','Bacon','Linguiça','Mortadela','Salsichão','Salsicha'].map((nome,i)=>({nome,ean:'991'+String(i+1).padStart(16,'0')}));
 function podeCadastrarCliente(operador:unknown) {
   const nome=String(operador||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^\s*\d+\s*[-–.]\s*/,'').trim().toUpperCase();
   return nome==='MARCOS' || nome==='ANA FLAVIA';
@@ -148,6 +148,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [movMotivo, setMovMotivo] = useState('');
   const [itemPreco, setItemPreco] = useState<ItemCarrinho | null>(null);
   const [novoPreco, setNovoPreco] = useState('');
+  const [novoNome,setNovoNome]=useState('');
   const inputNovoPreco = useRef<HTMLInputElement>(null);
   const [salvandoPreco, setSalvandoPreco] = useState(false);
   const [erroPreco, setErroPreco] = useState('');
@@ -186,6 +187,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [hortiAberto,setHortiAberto] = useState(false);
   const [hortiEan,setHortiEan] = useState('');
   const [hortiValor,setHortiValor] = useState('');
+  const [hortiNome,setHortiNome]=useState('');
   const [hortiEdicao,setHortiEdicao] = useState(false);
   const [hortiSalvando,setHortiSalvando] = useState(false);
   const [hortiErro,setHortiErro] = useState('');
@@ -206,7 +208,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     typeof window !== "undefined" ? window.innerWidth <= 900 : false,
   );
 
-  const [compactarCarrinho,setCompactarCarrinho] = useState(()=>typeof window !== "undefined" && window.innerWidth>900 && window.innerHeight>=480);
+  const [compactarCarrinho,setCompactarCarrinho] = useState(()=>typeof window !== "undefined" && window.innerWidth>900);
   const [listaCarrinho,setListaCarrinho] = useState<HTMLDivElement|null>(null);
   const [capacidadeCarrinho,setCapacidadeCarrinho] = useState(6);
   const [paginaCarrinho,setPaginaCarrinho] = useState<number|null>(null);
@@ -215,7 +217,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   useEffect(() => {
     const atualizarMobile = () => {
       setMobile(window.innerWidth <= 900);
-      setCompactarCarrinho(window.innerWidth > 900 && window.innerHeight>=480);
+      setCompactarCarrinho(window.innerWidth > 900);
     };
     atualizarMobile();
     window.addEventListener("resize", atualizarMobile);
@@ -227,7 +229,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   useEffect(()=>{
     if(!compactarCarrinho || !listaCarrinho)return;
     const medir=()=>{
-      const alturaLinha=Number.parseFloat(getComputedStyle(listaCarrinho).getPropertyValue('--pos-cart-row-height'))||46;
+      const alturaLinha=Number.parseFloat(getComputedStyle(listaCarrinho).getPropertyValue('--pos-cart-row-height'))||36;
       if(listaCarrinho.clientHeight>0) setCapacidadeCarrinho(Math.max(1,Math.floor(listaCarrinho.clientHeight/alturaLinha)));
     };
     medir();
@@ -276,7 +278,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const leitorDisponivel = Boolean(
     contextoCarregado && sessao && localId && !finalizando &&
     (!sessao.matriz || (operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente)) &&
-    !historicoVendasAberto && !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !hortiAberto && !(mobile && checkoutOpen)
+    !historicoVendasAberto && !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !clienteLimite && !hortiAberto && !(mobile && checkoutOpen)
   );
 
   // O leitor USB simula um teclado. A operação normal fica com o cursor no
@@ -326,20 +328,32 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       input.focus({preventScroll:true});
       receberPrimeiroDigito(event.key);
     };
+    const voltarAposEdicao = (event:FocusEvent) => {
+      const proximo=event.relatedTarget;
+      if(proximo instanceof Element && editavel(proximo))return;
+      agendarFoco();
+    };
     const perderFocoDaJanela = () => setLeitorEmFoco(false);
     agendarFoco();
     document.addEventListener('click', clique);
+    document.addEventListener('focusout',voltarAposEdicao);
     document.addEventListener('keydown', leituraForaDoCampo, true);
     window.addEventListener('focus', agendarFoco);
     window.addEventListener('blur', perderFocoDaJanela);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('click', clique);
+      document.removeEventListener('focusout',voltarAposEdicao);
       document.removeEventListener('keydown', leituraForaDoCampo, true);
       window.removeEventListener('focus', agendarFoco);
       window.removeEventListener('blur', perderFocoDaJanela);
     };
   }, [leitorDisponivel, mobile, localId]);
+  useEffect(()=>{
+    if(!leitorDisponivel || mobile || carregando || salvandoOperacao || salvandoPreco || salvandoCliente || hortiSalvando)return;
+    const t=window.setTimeout(()=>{const i=inputEan.current;const a=document.activeElement;if(i&&!i.disabled&&!document.querySelector('dialog[open]')&&(!a||a===i||!a.closest('input,textarea,select,[contenteditable]')))i.focus({preventScroll:true});},80);
+    return ()=>window.clearTimeout(t);
+  },[leitorDisponivel,mobile,carregando,salvandoOperacao,salvandoPreco,salvandoCliente,hortiSalvando]);
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => { if (!scanner.current?.contains(event.target as Node)) fecharSugestoes(); };
@@ -572,11 +586,11 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   function abrirHorti(codigo='',editar=false) {
     if (!sessao?.matriz || sessao.conferenciaPendente || finalizando) return;
     fecharSugestoes();
-    setHortiEan(codigo); setHortiValor(editar ? (itens.find(i=>i.ean===codigo)?.precoUnitario||0).toFixed(2) : '');
+    setHortiNome('');setHortiEan(codigo); setHortiValor(editar ? (itens.find(i=>i.ean===codigo)?.precoUnitario||0).toFixed(2) : '');
     setHortiEdicao(editar); setHortiErro(''); setHortiAberto(true);
   }
   useEffect(()=>{
-    if (!hortiAberto || !hortiEan) return;
+    if (!hortiAberto || !hortiEan || hortiEan==='OUTROS') return;
     const timer=window.setTimeout(()=>{inputHorti.current?.focus(); inputHorti.current?.select();},0);
     return ()=>window.clearTimeout(timer);
   },[hortiAberto,hortiEan]);
@@ -585,10 +599,10 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     event.preventDefault();
     if (!sessao?.matriz || sessao.conferenciaPendente || hortiSalvando || finalizando) return;
     const valor=numero(hortiValor);
-    if (!HORTIFRUTI.some(p=>p.ean===hortiEan) || valor<.01 || valor>999999999.99 || Math.abs(valor*100-Math.round(valor*100))>.0001) {setHortiErro('Escolha o produto e informe o valor total.');return;}
+    if (!(HORTIFRUTI.some(p=>p.ean===hortiEan) || /^992\d{16}$/.test(hortiEan) || (hortiEan==='OUTROS' && hortiNome.trim().length>=2)) || valor<.01 || valor>999999999.99 || Math.abs(valor*100-Math.round(valor*100))>.0001) {setHortiErro('Escolha o produto e informe o valor total.');return;}
     setHortiSalvando(true);setHortiErro('');
     try {
-      const resposta=await fetchAutenticado(`${API}/vendas/pdv/hortifruti`,{method:'POST',body:JSON.stringify({ean:hortiEan,operador:sessao.operador,lojaId,localId:sessao.localId})});
+      const resposta=await fetchAutenticado(`${API}/vendas/pdv/hortifruti`,{method:'POST',body:JSON.stringify({ean:hortiEan,nome:hortiNome,operador:sessao.operador,lojaId,localId:sessao.localId})});
       const dados=await resposta.json();
       if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível adicionar o hortifruti.');
       const produto=dados.produto as ProdutoPdv;
@@ -652,6 +666,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     fecharSugestoes();
     setItemPreco(item);
     setNovoPreco(item.precoUnitario.toFixed(2));
+    setNovoNome(item.nome);
     setErroPreco('');
   }
   function cancelarAjustePreco() {
@@ -668,16 +683,17 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       setErroPreco('Informe um preço positivo, com até duas casas decimais.'); return;
     }
     const ajustado = Math.round(preco*100)/100;
-    if (ajustado === precoAnterior) {cancelarAjustePreco();return;}
+    if (!novoNome.trim()) {setErroPreco('Informe o nome do produto.');return;}
+    if (ajustado === precoAnterior && novoNome.trim()===itemPreco.nome) {cancelarAjustePreco();return;}
     setSalvandoPreco(true); setErroPreco('');
     try {
-      const resposta = await fetchAutenticado(`${API}/vendas/pdv/ajustar-preco`,{method:'POST',body:JSON.stringify({produtoId:itemPreco.produtoId,precoAnterior,novoPreco:ajustado,operador:sessao.operador,lojaId,localId:sessao.localId})});
+      const resposta = await fetchAutenticado(`${API}/vendas/pdv/ajustar-preco`,{method:'POST',body:JSON.stringify({produtoId:itemPreco.produtoId,precoAnterior,novoPreco:ajustado,nome:novoNome,nomeAnterior:itemPreco.nome,operador:sessao.operador,lojaId,localId:sessao.localId})});
       const dados=await resposta.json();
       if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível salvar o preço.');
-      setItens(atuais=>atuais.map(item=>item.produtoId!==itemPreco.produtoId ? item : {...item,precoUnitario:numero(dados.produto.precoVenda),ajustePrecoId:dados.ajustePrecoId}));
+      setItens(atuais=>atuais.map(item=>item.produtoId!==itemPreco.produtoId ? item : {...item,nome:dados.produto.nome,precoUnitario:numero(dados.produto.precoVenda),ajustePrecoId:dados.ajustePrecoId??item.ajustePrecoId}));
       setRecebido('');
       if (pagamentosExtras.length) setPagamentosExtras([]);
-      setMensagem(pagamentosExtras.length ? 'Preço atualizado na Matriz. Informe novamente o pagamento misto.' : 'Preço atualizado na Matriz.');
+      setMensagem(pagamentosExtras.length ? 'Produto atualizado. Informe novamente o pagamento misto.' : 'Produto atualizado.');
       setErro('');setItemPreco(null);
     } catch(error) {setErroPreco(error instanceof Error ? error.message : 'Não foi possível salvar o preço.');}
     finally {setSalvandoPreco(false);}
@@ -1225,7 +1241,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               </button>
             </div>
             <div className="pos-scanner-tools">
-              {sessao.matriz && <button type="button" className="pos-horti-button" disabled={carregando || finalizando || !localId} onClick={()=>abrirHorti()}>Frutas e verduras</button>}
+              {sessao.matriz && <button type="button" className="pos-horti-button" disabled={carregando || finalizando || !localId} onClick={()=>abrirHorti()} >Produtos por peso / valor avulso</button>}
               {sessao.matriz && <button type="button" className="pos-register-no-code" disabled={carregando || finalizando || salvandoOperacao || !localId} onClick={abrirCadastroSemCodigo}>
                 <Icon name="plus" size={20} /> Produto sem código
               </button>}
@@ -1322,7 +1338,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                         {item.precoVariavel ? "Valor total informado na venda" : <><span className="pos-item-code">{/^990\d{16}$/.test(item.ean) ? "Código interno" : item.ean} · </span>{item.quantidade > item.quantidadeDisponivel && <span className="pos-item-stock-warning">Estoque insuficiente · </span>}{moeda(item.precoUnitario)} /{" "}
                         {item.unidadeMedida || "un."}</>}
                       </small>
-                      {item.precoVariavel ? <button type="button" className="pos-adjust-price" disabled={finalizando} aria-label={'Alterar valor de '+item.nome} onClick={()=>abrirHorti(item.ean,true)}>{compactarCarrinho?'Valor':'Alterar valor'}</button> : sessao.matriz && <button type="button" className={`pos-adjust-price${item.ajustePrecoId ? ' adjusted' : ''}`} disabled={finalizando} aria-label={'Ajustar preço de '+item.nome} onClick={()=>abrirAjustePreco(item)}>{compactarCarrinho?(item.ajustePrecoId?'Preço ✓':'Preço'):(item.ajustePrecoId ? 'Preço atualizado' : 'Ajustar preço')}</button>}
+                      {item.precoVariavel ? <button type="button" className="pos-adjust-price" disabled={finalizando} aria-label={'Alterar valor de '+item.nome} onClick={()=>abrirHorti(item.ean,true)}>{compactarCarrinho?'Valor':'Alterar valor'}</button> : sessao.matriz && <button type="button" className={`pos-adjust-price${item.ajustePrecoId ? ' adjusted' : ''}`} disabled={finalizando} aria-label={'Ajustar preço de '+item.nome} onClick={()=>abrirAjustePreco(item)}>{compactarCarrinho?(item.ajustePrecoId?'Editar ✓':'Editar'):(item.ajustePrecoId ? 'Editar produto ✓' : 'Editar produto')}</button>}
                       </div>
                     </div>
                     <div className="pos-quantity">
@@ -1420,9 +1436,11 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       {historicoVendasAberto && <HistoricoVendasPDV close={()=>setHistoricoVendasAberto(false)}/>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
-      <Dialog open={hortiAberto && !sessao?.conferenciaPendente} title="Frutas e verduras — valor da venda" close={()=>{if(!hortiSalvando)setHortiAberto(false);}}>
+      <Dialog open={hortiAberto && !sessao?.conferenciaPendente} title="Produtos por peso — valor total" close={()=>{if(!hortiSalvando)setHortiAberto(false);}}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarHorti}>
-          <div className="pos-horti-grid">{HORTIFRUTI.map(p=><button key={p.ean} type="button" aria-pressed={hortiEan===p.ean} className={hortiEan===p.ean?'selected':''} disabled={hortiSalvando || hortiEdicao} onClick={()=>{setHortiEan(p.ean);setHortiValor('');}}>{p.nome}</button>)}</div>
+          <div className="pos-horti-grid">{[...HORTIFRUTI,{ean:'OUTROS',nome:'Outros (especificar)'}].map(p=><button key={p.ean} type="button" aria-pressed={hortiEan===p.ean} className={hortiEan===p.ean?'selected':''} disabled={hortiSalvando || hortiEdicao} onClick={()=>{setHortiEan(p.ean);setHortiNome('');setHortiValor('');}}>{p.nome}</button>)}</div>
+          {hortiEan==='OUTROS' && <label>Nome do produto<input autoFocus required maxLength={100} value={hortiNome} onChange={e=>setHortiNome(e.target.value)} disabled={hortiSalvando}/></label>}
+          {/^992\d{16}$/.test(hortiEan) && <strong>{itens.find(i=>i.ean===hortiEan)?.nome||'Produto pesado cadastrado'}</strong>}
           <label>Valor total em R$<input ref={inputHorti} required type="number" min=".01" max="999999999.99" step=".01" inputMode="decimal" disabled={!hortiEan || hortiSalvando} value={hortiValor} onChange={e=>setHortiValor(e.target.value)} placeholder="0,00"/></label>
           <p>Informe o valor pesado ou calculado para este cliente. Não altera preço de catálogo.</p>
           {hortiErro && <p className="pos-alert" role="alert">{hortiErro}</p>}
@@ -1442,17 +1460,17 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           <button type="submit" className="primary-button" disabled={salvandoCliente}>{salvandoCliente ? "Salvando…" : clienteLimite ? "Salvar e liberar limite" : "Salvar cliente"}</button>
         </form>
       </Dialog>
-      <Dialog open={Boolean(itemPreco) && !sessao?.conferenciaPendente} title="Ajustar preço da Matriz" close={cancelarAjustePreco}>
+      <Dialog open={Boolean(itemPreco) && !sessao?.conferenciaPendente} title="Editar produto da Matriz" close={cancelarAjustePreco}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarAjustePreco}>
-          <strong>{itemPreco?.nome}</strong>
+          <label>Nome do produto<input required maxLength={200} value={novoNome} onChange={e=>setNovoNome(e.target.value)} disabled={salvandoPreco}/></label>
           <p>Preço do catálogo da Matriz: <strong>{moeda(itemPreco?.precoUnitario)}</strong> por unidade.</p>
           <label>Novo preço de venda por unidade<input ref={inputNovoPreco} type="number" min=".01" max="999999999.99" step=".01" inputMode="decimal" required disabled={salvandoPreco} value={novoPreco} onChange={e=>setNovoPreco(e.target.value)} /></label>
-          <p className="pos-adjust-warning" role="status">O novo preço será salvo imediatamente no catálogo da Matriz, inclusive para as próximas vendas. Os outros mercados não serão alterados.</p>
+          <p className="pos-adjust-warning" role="status">O nome será atualizado no catálogo compartilhado. O preço será salvo imediatamente apenas na Matriz, inclusive para as próximas vendas. Os outros mercados não serão alterados.</p>
           {erroPreco && <p role="alert" className="pos-alert">{erroPreco}</p>}
           <button type="submit" className="primary-button" disabled={salvandoPreco}>{salvandoPreco ? "Salvando…" : "Salvar preço da Matriz"}</button>
         </form>
       </Dialog>
-      <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title={rapido?.ean ? "Cadastro rápido · Matriz" : "Cadastrar produto sem código"} close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}>{rapido?.ean ? <p>EAN: {rapido.ean}</p> : <p>O sistema criará um código interno. Nas próximas vendas, basta buscar o produto pelo nome.</p>}<label>Nome do produto<input required maxLength={200} value={rapidoNome} placeholder="Ex.: Pão francês unidade" readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando catálogo, notas fiscais e bases de produtos… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: {origemEan}. Confira a embalagem antes de salvar.</> : <>{consultaEan==='indisponivel' ? 'Consulta indisponível no momento.' : 'Nome não localizado automaticamente.'} Digite para continuar. <button type="button" className="secondary-button" onClick={()=>setRapido(p=>p?{...p}:null)}>Consultar novamente</button></>}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
+      <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title={rapido?.ean ? "Cadastro rápido · Matriz" : "Cadastrar produto sem código"} close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}>{rapido?.ean ? <p>EAN: {rapido.ean}</p> : <p>O sistema criará um código interno. Nas próximas vendas, basta buscar o produto pelo nome.</p>}<label>Nome do produto<input required maxLength={200} value={rapidoNome} placeholder="Ex.: Pão francês unidade" onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando catálogo, notas fiscais e bases de produtos… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: {origemEan}. Confira a embalagem antes de salvar.</> : <>{consultaEan==='indisponivel' ? 'Consulta indisponível no momento.' : 'Nome não localizado automaticamente.'} Digite para continuar. <button type="button" className="secondary-button" onClick={()=>setRapido(p=>p?{...p}:null)}>Consultar novamente</button></>}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>
       {sessao && <FechamentoCaixa open={fecharAberto} session={sessao} close={() => setFecharAberto(false)} onClosed={closed => { setFecharAberto(false); setUltimoFechamento(closed); setOperadorConfirmado(false); setOperadorEscolhido(''); limparVenda(); aplicarSessao(null); }} />}
     </div>
   );

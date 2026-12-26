@@ -542,8 +542,10 @@ export default function ClientesPrazo() {
                 <select value={forma} onChange={(e) => setForma(e.target.value)}>
                   <option value="PIX">PIX</option>
                   <option value="DINHEIRO">Dinheiro</option>
-                  <option value="DEBITO">Cartão de débito</option>
-                  <option value="CREDITO">Cartão de crédito</option>
+                  {lojaAtiva?.tipo==='MATRIZ' ? <><option value="DEBITO_LARANJA">Máquina laranja · débito</option>
+                  <option value="DEBITO_AMARELA">Máquina amarela · débito</option>
+                  <option value="CREDITO_AMARELA">Máquina amarela · crédito</option>
+                  <option value="VALE_ALIMENTACAO">Vale-alimentação · amarela</option></> : <><option value="DEBITO">Cartão de débito</option><option value="CREDITO">Cartão de crédito</option></>}
                   <option value="TRANSFERENCIA">Transferência</option>
                 </select>
               </label>

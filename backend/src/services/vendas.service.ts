@@ -98,7 +98,8 @@ export async function ajustarPrecoMatrizPdv(lojaId:number,localId:number,dados:a
   await garantirPrecosCatalogoLoja();
   const produtoId = Number(dados.produtoId);
   const ajuste = validarAjustePreco({...dados,tipo:'MATRIZ'});
-  if (!ajuste || !Number.isSafeInteger(produtoId) || produtoId < 1 || ajuste.novoPreco === ajuste.precoAnterior) throw new Error('Informe um novo preço válido.');
+  const nomeNovo=dados.nome===undefined?null:String(dados.nome).trim().replace(/\s+/g,' ');
+  if (!ajuste || !Number.isSafeInteger(produtoId) || produtoId < 1 || (nomeNovo!==null && (!nomeNovo || nomeNovo.length>200))) throw new Error('Informe nome e preço válidos.');
   return transacaoCaixa(async()=>{
     const sessao = await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id JOIN locais_estoque le ON le.id=cs.local_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO' AND l.ativo=1 AND le.ativo=1 AND le.permite_venda=1",[caixaSessaoId,usuarioId,lojaId,localId]);
     if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
@@ -107,6 +108,14 @@ export async function ajustarPrecoMatrizPdv(lojaId:number,localId:number,dados:a
     const produto = await get<any>("SELECT p.id,p.ean,p.nome,pl.preco_venda FROM produtos p JOIN produtos_lojas pl ON pl.produto_id=p.id WHERE p.id=? AND p.ativo=1 AND pl.loja_id=? AND pl.ativo=1",[produtoId,lojaId]);
     if (produto && hortifrutiPdv(produto.ean)) throw new Error('Hortifruti não possui preço fixo. Informe o valor na venda.');
     if (!produto || arredondar(numero(produto.preco_venda))!==ajuste.precoAnterior) throw new Error('O preço do catálogo mudou. Remova o produto e adicione novamente para conferir o preço atual.');
+    if(nomeNovo!==null && nomeNovo!==produto.nome){
+      const nomeAnterior=String(dados.nomeAnterior||'');
+      if(nomeAnterior!==produto.nome)throw new Error('O nome do produto mudou. Adicione-o novamente.');
+      const alterado=await run('UPDATE produtos SET nome=? WHERE id=? AND nome=?',[nomeNovo,produtoId,nomeAnterior]);
+      if(alterado.changes!==1)throw new Error('Nome alterado por outro usuário.');
+      await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_NOME_PRODUTO','produtos',?,?)",[executorId,usuarioId,produtoId,JSON.stringify({nomeAnterior,nomeNovo,operador,lojaId,caixaSessaoId})]);
+    }
+    if(ajuste.novoPreco===ajuste.precoAnterior)return {produto:await buscarProdutoPdv(produto.ean,lojaId,localId),ajustePrecoId:null};
     const atualizado = await run("UPDATE produtos_lojas SET preco_venda=?,precos_personalizados=1,atualizado_em=CURRENT_TIMESTAMP WHERE produto_id=? AND loja_id=? AND ativo=1 AND ROUND(preco_venda * 100)=?",[ajuste.novoPreco,produtoId,lojaId,Math.round(ajuste.precoAnterior*100)]);
     if (atualizado.changes!==1) throw new Error('Preço alterado por outro usuário. Confira o valor atual.');
     const registro = await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_PRECO_MATRIZ','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({...ajuste,produtoId,produto:produto.nome,lojaId,caixaSessaoId,operador,modoTeste:modoTestePdv(sessao.abertoEm)})]);
@@ -500,17 +509,30 @@ export async function pesquisarProdutosPdv(
 }
 
 export async function prepararHortifrutiPdv(lojaId:number,localId:number,dados:any,usuarioId:number,caixaSessaoId:number,operador:string) {
-  const horti=hortifrutiPdv(dados.ean);
-  if (!horti) throw new Error('Hortifruti inválido.');
+  let horti=hortifrutiPdv(dados.ean);
+  const outros=dados.ean==='OUTROS';
+  const nomeOutros=outros?String(dados.nome||'').trim().replace(/\s+/g,' '):'';
+  if ((!horti && !outros) || (outros && (nomeOutros.length<2 || nomeOutros.length>100))) throw new Error('Informe o produto pesado.');
   await garantirPrecosCatalogoLoja();
   return transacaoCaixa(async()=>{
     const sessao=await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO'",[caixaSessaoId,usuarioId,lojaId,localId]);
     if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Confirme o operador do caixa da Matriz.');
     await exigirLoginCaixa(lojaId,usuarioId);
     await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
-    await run("INSERT INTO produtos (ean,nome,unidade_medida,preco_custo,preco_venda) VALUES (?,?, 'UN',0,0) ON CONFLICT(ean) DO NOTHING",[horti.ean,horti.nome]);
+    if(outros){
+      const existente=await get<any>("SELECT ean,nome FROM produtos WHERE ean LIKE '992%' AND UPPER(TRIM(nome))=UPPER(?) AND ativo=1 LIMIT 1",[nomeOutros]);
+      if(existente)horti={ean:existente.ean,nome:existente.nome};
+      else {
+        // Código interno exclusivo, fora dos GTIN comerciais.
+        let ean:string;
+        do {ean='992'+String(randomInt(0,100_000_000)).padStart(8,'0')+String(randomInt(0,100_000_000)).padStart(8,'0');}while(await get('SELECT id FROM produtos WHERE ean=?',[ean]));
+        horti={ean,nome:nomeOutros};
+      }
+    }
+    if(!horti)throw new Error('Produto pesado inválido.');
+    if(horti.nome)await run("INSERT INTO produtos (ean,nome,unidade_medida,preco_custo,preco_venda) VALUES (?,?, 'UN',0,0) ON CONFLICT(ean) DO NOTHING",[horti.ean,horti.nome]);
     const produto=await get<any>('SELECT id,nome,ativo FROM produtos WHERE ean=?',[horti.ean]);
-    if (!produto || produto.nome!==horti.nome || Number(produto.ativo)!==1) throw new Error('Cadastro de hortifruti indisponível. Solicite revisão administrativa.');
+    if (!produto || (horti.nome && produto.nome!==horti.nome) || Number(produto.ativo)!==1) throw new Error('Cadastro de hortifruti indisponível. Solicite revisão administrativa.');
     await run("INSERT INTO produtos_lojas(produto_id,loja_id,preco_venda,precos_personalizados,ativo) VALUES (?,?,0,1,1) ON CONFLICT(produto_id,loja_id) DO NOTHING",[produto.id,lojaId]);
     if (!await get("SELECT produto_id FROM produtos_lojas WHERE produto_id=? AND loja_id=? AND ativo=1",[produto.id,lojaId])) throw new Error('Hortifruti desativado na Matriz.');
     return buscarProdutoPdv(horti.ean,lojaId,localId);
@@ -547,13 +569,18 @@ export async function cadastrarPrecoPdv(lojaId: number, localId: number, dados: 
     let produto = await get<any>('SELECT id,nome,ativo FROM produtos WHERE ean=?', [ean]);
     if (produto && Number(produto.ativo) !== 1) throw new Error('Produto desativado. Solicite revisão administrativa.');
     if (!produto) {
-      if (!semCodigo && /^990\d{16}$/.test(ean)) throw new Error('Código interno não encontrado. Use o cadastro de produto sem código.');
+      if (!semCodigo && /^99[012]\d{16}$/.test(ean)) throw new Error('Código interno não encontrado. Use o cadastro de produto sem código.');
       if (!nome || nome.length > 200) throw new Error('Informe o nome do novo produto.');
       const novo = await run('INSERT INTO produtos (ean,nome,unidade_medida,preco_custo,preco_venda) VALUES (?,?,?,0,0)', [ean,nome,'UN']);
       produto = { id: novo.lastID, nome };
     }
     const vinculo = await get<any>('SELECT preco_venda,ativo FROM produtos_lojas WHERE produto_id=? AND loja_id=?', [produto.id,lojaId]);
     if (vinculo && Number(vinculo.preco_venda) > 0) throw new Error('Já existe preço nesta unidade. Alterações ou reativação devem ser feitas pela administração.');
+    if(nome && nome!==produto.nome){
+      if(nome.length>200)throw new Error('Nome do produto muito longo.');
+      await run('UPDATE produtos SET nome=? WHERE id=?',[nome,produto.id]);
+      await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_NOME_PRODUTO','produtos',?,?)",[executorId,usuarioId,produto.id,JSON.stringify({nomeAnterior:produto.nome,nomeNovo:nome,operador,lojaId,caixaSessaoId})]);
+    }
     await run(`INSERT INTO produtos_lojas (produto_id,loja_id,preco_venda,preco_custo,precos_personalizados,ativo)
       VALUES (?,?,?,?,1,1) ON CONFLICT(produto_id,loja_id) DO UPDATE SET preco_venda=excluded.preco_venda,preco_custo=COALESCE(excluded.preco_custo,produtos_lojas.preco_custo),precos_personalizados=1,ativo=1,atualizado_em=CURRENT_TIMESTAMP`, [produto.id,lojaId,arredondar(venda),custo === null ? null : arredondar(custo)]);
     await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_RAPIDO','produtos',?,?)", [executorId,usuarioId,produto.id,JSON.stringify({ lojaId, caixaSessaoId, operador, precoVenda: arredondar(venda),precoCusto:custo, ...(semCodigo ? {semCodigo: true, codigoInterno: ean} : {}) })]);

@@ -28,6 +28,26 @@ export function garantirEstruturaCaixas() {
   return estrutura;
 }
 async function prepararEstrutura() {
+  await run(`
+    CREATE TABLE IF NOT EXISTS contas_receber_recebimentos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      conta_receber_id INTEGER NOT NULL,
+      cliente_id INTEGER NOT NULL,
+      venda_id INTEGER NOT NULL,
+      valor REAL NOT NULL,
+      forma_pagamento TEXT NOT NULL,
+      executor_id INTEGER,
+      usuario_id INTEGER,
+      observacao TEXT,
+      recebido_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (conta_receber_id) REFERENCES contas_receber(id),
+      FOREIGN KEY (cliente_id) REFERENCES clientes(id),
+      FOREIGN KEY (venda_id) REFERENCES vendas(id),
+      FOREIGN KEY (executor_id) REFERENCES executores(id),
+      FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+    )
+  `);
   await run(`CREATE TABLE IF NOT EXISTS caixas_sessoes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     loja_id INTEGER NOT NULL REFERENCES lojas(id),
@@ -209,8 +229,26 @@ export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
 export type ResumoCaixa = {
   quantidadeVendas: number; totalVendas: number;
   porForma: { formaPagamento: string; total: number }[];
+  entradasPorForma?: { formaPagamento:string;total:number }[]; recebimentosPorForma?: { formaPagamento:string;total:number }[]; totalEntradas?:number; totalAPrazo?:number; maquininhaLaranja?:number; maquininhaAmarela?:number;
   dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>;
 };
+const dataSql=(d:string)=>d.replace('T',' ').slice(0,19);
+async function recebimentosPeriodo(lojaId:number,inicio:string,fim:string){
+  const linhas=await all<any>(`SELECT r.forma_pagamento AS formaPagamento, SUM(r.valor) AS total
+    FROM contas_receber_recebimentos r JOIN vendas v ON v.id=r.venda_id
+    WHERE v.loja_id=? AND v.status='CONCLUIDA' AND SUBSTR(REPLACE(r.recebido_em,'T',' '),1,19)>=? AND SUBSTR(REPLACE(r.recebido_em,'T',' '),1,19)<?
+    GROUP BY r.forma_pagamento`,[lojaId,dataSql(inicio),dataSql(fim)]);
+  return linhas.map(p=>({formaPagamento:String(p.formaPagamento),total:arredondar(Number(p.total))}));
+}
+function juntarEntradas(...listas:{formaPagamento:string;total:number}[][]){
+  const formas=new Map<string,number>();
+  for(const f of listas.flat())if(f.formaPagamento!=='A_PRAZO')formas.set(f.formaPagamento,(formas.get(f.formaPagamento)||0)+centavosPdv(f.total));
+  return [...formas].map(([formaPagamento,centavos])=>({formaPagamento,total:centavos/100}));
+}
+function totaisMaquinas(formas:{formaPagamento:string;total:number}[]){
+  const somar=(chaves:string[])=>arredondar(formas.filter(f=>chaves.includes(f.formaPagamento)).reduce((s,f)=>s+f.total,0));
+  return {maquininhaLaranja:somar(['PIX','DEBITO_LARANJA','CREDITO_LARANJA']),maquininhaAmarela:somar(['DEBITO_AMARELA','CREDITO_AMARELA','VALE_ALIMENTACAO'])};
+}
 export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
   if (sessao.status === 'FECHADO') {
     const salvo = await get<any>('SELECT resumo_json FROM caixas_sessoes WHERE id = ?', [sessao.id]);
@@ -223,17 +261,22 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
     WHERE v.caixa_sessao_id = ? AND v.status = 'CONCLUIDA'
     GROUP BY vp.forma_pagamento ORDER BY vp.forma_pagamento`, [sessao.id]);
   const porForma = formas.map(p => ({ formaPagamento: String(p.formaPagamento), total: arredondar(Number(p.total)) }));
-  const dinheiro = porForma.filter(p => p.formaPagamento === 'DINHEIRO').reduce((s, p) => s + p.total, 0);
+  const recebimentosPorForma=await matriz(Number(sessao.lojaId)) && await caixaNovoPdv(sessao.id)
+    ?await recebimentosPeriodo(Number(sessao.lojaId),sessao.abertoEm,sessao.fechadoEm||new Date(Date.now()+1000).toISOString()):[];
+  const entradasPorForma=juntarEntradas(porForma,recebimentosPorForma);
+  const dinheiro = entradasPorForma.filter(p => p.formaPagamento === 'DINHEIRO').reduce((s, p) => s + p.total, 0);
   const registros = await all<any>("SELECT descricao, criado_em AS data, usuario_sessao_id AS usuarioId FROM auditoria_operacoes WHERE modulo = 'PDV' AND acao = 'MOVIMENTO_CAIXA' AND entidade = 'caixas_sessoes' AND entidade_id = ? ORDER BY id", [sessao.id]);
   const movimentos = registros.map(r => ({ ...JSON.parse(r.descricao), data: r.data, usuarioId: Number(r.usuarioId) }));
   const saldo = movimentos.reduce((total, m) => total + centavosPdv(saldoMovimento(m.tipo, m.valor)), 0) / 100;
   return { quantidadeVendas: Number(vendas?.quantidade || 0), totalVendas: arredondar(Number(vendas?.total || 0)),
-    porForma, dinheiro: arredondar(dinheiro), valorEsperado: arredondar(Number(sessao.saldoInicial) + dinheiro + saldo), ...(movimentos.length ? { movimentos } : {}) };
+    porForma, recebimentosPorForma, entradasPorForma, totalEntradas:arredondar(entradasPorForma.reduce((s,p)=>s+p.total,0)),
+    totalAPrazo:arredondar(porForma.filter(p=>p.formaPagamento==='A_PRAZO').reduce((s,p)=>s+p.total,0)), ...totaisMaquinas(entradasPorForma),
+    dinheiro: arredondar(dinheiro), valorEsperado: arredondar(Number(sessao.saldoInicial) + dinheiro + saldo), ...(movimentos.length ? { movimentos } : {}) };
 }
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
   const ehMatriz = await matriz(Number(sessao.lojaId));
-  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado };
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -398,23 +441,34 @@ export async function movimentarCaixa(usuario: UsuarioAcesso, id: number, dados:
   });
 }
 async function fechamentoAutomatico(sessao: any, usuario: UsuarioAcesso) {
-  const dataReferencia = diaPdv(sessao.abertoEm);
-  if (modoTestePdv(sessao.abertoEm)) return null;
-  const atual = await buscarFechamento(dataReferencia, Number(sessao.lojaId));
+  return atualizarFechamentoPdvDia(Number(sessao.lojaId),diaPdv(sessao.abertoEm),usuario.id);
+}
+async function atualizarFechamentoPdvDia(lojaId:number,dataReferencia:string,usuarioId:number,apenasExistente=false){
+  if(dataReferencia<='2026-12-31')return null;
+  const atual = await buscarFechamento(dataReferencia,lojaId);
+  if(apenasExistente && (!atual || !String(atual.observacao||'').startsWith(ORIGEM_FECHAMENTO_PDV)))return null;
   if (atual && !String(atual.observacao || '').startsWith(ORIGEM_FECHAMENTO_PDV)) throw new Error('Já existe fechamento manual nesta data. A administração deve conciliá-lo antes de fechar o PDV; nenhum histórico foi alterado.');
   const limite = new Date(dataReferencia + 'T00:00:00.000Z');
   limite.setUTCDate(limite.getUTCDate() + 2);
-  const sessoes = await all<any>(`${selecao} WHERE cs.loja_id = ? AND cs.status = 'FECHADO' AND cs.aberto_em >= ? AND cs.aberto_em < ?`, [sessao.lojaId,dataReferencia,limite.toISOString()]);
+  const sessoes = await all<any>(`${selecao} WHERE cs.loja_id = ? AND cs.status = 'FECHADO' AND cs.aberto_em >= ? AND cs.aberto_em < ?`, [lojaId,dataReferencia,limite.toISOString()]);
   const formas = new Map<string, number>();
   for (const item of sessoes.filter(s => diaPdv(s.abertoEm) === dataReferencia)) {
     if (!await caixaNovoPdv(item.id)) continue;
     const r = await resumoSessao(item);
-    for (const f of r.porForma) formas.set(f.formaPagamento, (formas.get(f.formaPagamento) || 0) + centavosPdv(f.total));
+    for (const f of r.porForma.filter(p=>p.formaPagamento!=='A_PRAZO')) formas.set(f.formaPagamento, (formas.get(f.formaPagamento) || 0) + centavosPdv(f.total));
   }
+  // Recebimentos pertencem à data do pagamento (UTC-3), independentemente da data da venda.
+  const inicio=new Date(dataReferencia+'T03:00:00.000Z'),fim=new Date(inicio.getTime()+86400000);
+  for(const f of await recebimentosPeriodo(lojaId,inicio.toISOString(),fim.toISOString()))if(f.formaPagamento!=='A_PRAZO')formas.set(f.formaPagamento,(formas.get(f.formaPagamento)||0)+centavosPdv(f.total));
   const valores = somarFormas([...formas].map(([formaPagamento,total]) => ({ formaPagamento,total: total / 100 })));
-  return salvarFechamento({ ...valores, dataReferencia, lojaId: Number(sessao.lojaId), usuarioId: usuario.id,
-    observacao: ORIGEM_FECHAMENTO_PDV + ' Vendas concluídas da Matriz; diferenças e movimentações no histórico de caixas.',
+  return salvarFechamento({ ...valores, dataReferencia, lojaId, usuarioId,
+    observacao: ORIGEM_FECHAMENTO_PDV + ' Entradas recebidas da Matriz; vendas a prazo não são entradas até o pagamento.',
     motivoAlteracao: 'Atualização automática de caixas encerrados', origemPdv: true });
+}
+// Uma baixa posterior ao fechamento atualiza somente um fechamento automático
+// do mesmo dia. Nunca toca fechamento manual ou período de teste.
+export async function atualizarFechamentoAposRecebimento(lojaId:number,usuarioId:number,data:Date=new Date()){
+  if(await matriz(lojaId))await atualizarFechamentoPdvDia(lojaId,diaPdv(data),usuarioId,true);
 }
 export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any) {
   await garantirEstruturaCaixas();
@@ -431,10 +485,10 @@ export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any
       const operador = operadorValido(await operadorSessao(id));
       if (dados.operador !== operador) throw new Error('Confirme o operador atual antes de fechar o caixa.');
       const conferidos: Record<string, number> = {};
-      for (const forma of resumo.porForma.filter(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento))) {
+      for (const forma of (resumo.entradasPorForma||resumo.porForma).filter(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento))) {
         conferidos[forma.formaPagamento] = moedaValida(dados.conferidos?.[forma.formaPagamento], 'o valor conferido em ' + forma.formaPagamento);
       }
-      const divergencia = diferenca !== 0 || resumo.porForma.some(f => conferidos[f.formaPagamento] !== undefined && centavosPdv(conferidos[f.formaPagamento]) !== centavosPdv(f.total));
+      const divergencia = diferenca !== 0 || (resumo.entradasPorForma||resumo.porForma).some(f => conferidos[f.formaPagamento] !== undefined && centavosPdv(conferidos[f.formaPagamento]) !== centavosPdv(f.total));
       if (divergencia && !observacao(dados.observacao)) throw new Error('Informe o motivo da divergência antes de fechar o caixa.');
       resumo.conferidos = conferidos;
     }
