@@ -424,6 +424,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
       const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',conferidos:{PIX:17}});
       assert.equal(fechamento.sessao.modoTeste,teste);
       assert.equal(fechamento.resumo.totalVendas,teste?27:17);
+      assert.equal(fechamento.resumo.ticketMedio,teste?13.5:17);
       if(teste) assert.equal(fechamento.fechamentoDiario,null);
       else {assert.equal(fechamento.fechamentoDiario.totalInformado,20);assert.equal(fechamento.fechamentoDiario.aPrazo,0);}
     }
@@ -566,6 +567,47 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.deepEqual(await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]),saldo);
     assert.equal((await get('SELECT preco_venda FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId])).preco_venda,11);
     await request('/api/caixas/'+aberta.id+'/fechar',cashier.token,'POST',{operador:'01 - MARCOS',valorContado:0});
+  });
+
+  await t.test('ticket médio diário, semanal e mensal da Matriz considera compras concluídas e separa testes',async()=>{
+    const executor=(await get('SELECT id FROM executores WHERE usuario_id=?',[cashier.id])).id;
+    const registrar=async(abertoEm,registros,novo=true)=>{
+      const caixa=await run("INSERT INTO caixas_sessoes(loja_id,local_id,usuario_id,loja_nome,local_nome,usuario_nome,saldo_inicial,aberto_em,status) VALUES(1,1,?,'Matriz','Área de venda','Caixa Teste',0,?,'FECHADO')",[cashier.id,abertoEm]);
+      if(novo)await run("INSERT INTO auditoria_operacoes(executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES(?,?,'PDV','ABERTURA_PDV_MATRIZ','caixas_sessoes',?,'Operador de teste')",[executor,cashier.id,caixa]);
+      for(const [valor,status,horario,forma] of registros){
+        const venda=await run("INSERT INTO vendas(loja_id,local_id,usuario_id,executor_id,status,valor_total,caixa_sessao_id,criado_em) VALUES(1,1,?,?,?,?,?,?)",[cashier.id,executor,status,valor,caixa,horario]);
+        await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES(?,?,?)",[venda,forma,valor]);
+      }
+    };
+    await registrar('2027-02-01T03:00:00Z',[[10,'CONCLUIDA','2027-02-01T03:00:00Z','PIX'],[20,'CONCLUIDA','2027-02-01T15:00:00Z','A_PRAZO'],[50,'CANCELADA','2027-02-01T15:10:00Z','DINHEIRO']]);
+    await registrar('2027-02-02T03:00:00Z',[[100,'CONCLUIDA','2027-02-03T02:59:59Z','PIX']]);
+    await registrar('2027-02-02T03:00:00Z',[[500,'CONCLUIDA','2027-02-02T15:00:00Z','PIX']],false);
+    await registrar('2027-02-05T03:00:00Z',[[30,'CONCLUIDA','2027-02-08T02:59:59Z','PIX']]);
+    await registrar('2027-02-08T03:00:00Z',[[40,'CONCLUIDA','2027-02-08T03:00:00Z','PIX']]);
+    const rota='/api/caixas/relatorio-ticket-medio?lojaId=1&data=2027-02-02';
+    const dia=await request(rota+'&periodo=dia',cashier.token);
+    assert.deepEqual(dia.real,{quantidade:1,total:100,ticketMedio:100});
+    const semana=await request(rota+'&periodo=semana',supervisor.token);
+    assert.equal(semana.inicio,'2027-02-01');assert.equal(semana.fim,'2027-02-07');
+    assert.deepEqual(semana.real,{quantidade:4,total:160,ticketMedio:40});
+    assert.equal(semana.dias[0].real.ticketMedio,15);
+    assert.equal(semana.dias[2].real.ticketMedio,null);
+    assert.equal(semana.dias[6].real.ticketMedio,30);
+    const mes=await request(rota+'&periodo=mes',admin);
+    assert.deepEqual(mes.real,{quantidade:5,total:200,ticketMedio:40});
+    assert.equal(mes.dias.length,28);
+    assert.deepEqual(mes.teste,{quantidade:0,total:0,ticketMedio:null});
+    if(!['2026-12-31','2027-01-01'].includes(session.diaOperacional)){
+      const virada=await request('/api/caixas/relatorio-ticket-medio?lojaId=1&data=2027-01-01&periodo=semana',admin);
+      assert.deepEqual(virada.real,{quantidade:1,total:17,ticketMedio:17});
+      assert.deepEqual(virada.teste,{quantidade:2,total:27,ticketMedio:13.5});
+    }
+    await request(rota+'&periodo=semana',salesManager.token,'GET',undefined,403);
+    await request(rota+'&periodo=semana',other.token,'GET',undefined,[400,403]);
+    await request('/api/caixas/relatorio-ticket-medio?lojaId='+store2+'&data=2027-02-02&periodo=mes',admin,'GET',undefined,400);
+    await request('/api/caixas/relatorio-ticket-medio?lojaId=1&data=2027-02-30&periodo=mes',admin,'GET',undefined,400);
+    await request(rota+'&periodo=ano',admin,'GET',undefined,400);
+    assert.equal(await get('SELECT id FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',['2027-02-02']),undefined);
   });
 
 });

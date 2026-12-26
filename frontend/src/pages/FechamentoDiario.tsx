@@ -1,3 +1,5 @@
+import RelatorioTicketMedio, { TicketMedioDia } from '../components/RelatorioTicketMedio';
+import Dialog from '../components/Dialog';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import { apiFetch } from '../services/apiClient';
 import { useEffect, useRef, useState } from 'react';
@@ -33,6 +35,8 @@ export default function FechamentoDiario() {
   const [form, setForm] = useState<any>(vazio());
   const [executores, setExecutores] = useState<any[]>([]);
   const [historico, setHistorico] = useState<any[]>([]);
+  const [ticketAberto,setTicketAberto]=useState(false);
+  const podeTicket=(()=>{try{return JSON.parse(localStorage.getItem('usuarioLogado')||'{}').permissoes?.includes('caixas')===true;}catch{return false;}})();
   const [modoCaixa, setModoCaixa] = useState(false);
   const matriz = lojaAtiva?.tipo === 'MATRIZ';
   const automatico = String(form.observacao || '').startsWith('[PDV-AUTOMATICO]');
@@ -194,7 +198,9 @@ export default function FechamentoDiario() {
           <h1>Fechamento Diário</h1>
           <p>Lançamento manual e independente das vendas registradas no PDV.</p>
         </div>
+        {matriz&&podeTicket&&<button type="button" className="secondary-button" onClick={()=>setTicketAberto(true)}>Relatório de ticket médio</button>}
       </div>
+      <Dialog open={ticketAberto&&matriz&&podeTicket} title="Relatório de ticket médio · Matriz" close={()=>setTicketAberto(false)}>{ticketAberto&&matriz&&podeTicket&&lojaAtiva&&<RelatorioTicketMedio lojaId={lojaAtiva.id} dataInicial={data}/>}</Dialog>
 
       {erro && <div style={{marginTop:16,padding:12,background:'#fff2f2',borderRadius:10,color:'#b42318'}}>{erro}</div>}
       {mensagem && <div style={{marginTop:16,padding:12,background:'#f2fff5',borderRadius:10}}>{mensagem}</div>}
@@ -255,6 +261,8 @@ export default function FechamentoDiario() {
             <small>{!matriz ? 'Faturamento diário: maquininhas' : modoCaixa ? 'Faturamento diário: dinheiro apurado + Itaú + PagBank' : automatico ? 'Total de vendas do PDV' : 'Total informado manualmente'}</small>
             <strong style={{display:'block',fontSize:28,marginTop:5}}>{moeda(total)}</strong>
           </div>
+
+          {matriz&&podeTicket&&lojaAtiva&&<div style={{marginTop:12}}><TicketMedioDia lojaId={lojaAtiva.id} data={data}/></div>}
 
           <label style={{display:'block',marginTop:15}}>Executor responsável
             <select disabled={automatico} value={form.executorId} onChange={(e)=>mudar('executorId',e.target.value)}

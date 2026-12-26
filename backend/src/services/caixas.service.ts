@@ -1,3 +1,4 @@
+import { calcularTicketMedio, intervaloTicket, resumirTicketDias } from '../domain/ticket-medio';
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -238,7 +239,7 @@ export async function exigirSessaoAberta(usuario: UsuarioAcesso) {
 }
 
 export type ResumoCaixa = {
-  quantidadeVendas: number; totalVendas: number;
+  quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null;
   porForma: { formaPagamento: string; total: number }[];
   entradasPorForma?: { formaPagamento:string;total:number }[]; recebimentosPorForma?: { formaPagamento:string;total:number }[]; totalEntradas?:number; totalAPrazo?:number; maquininhaLaranja?:number; maquininhaAmarela?:number;
   dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>;
@@ -263,7 +264,7 @@ function totaisMaquinas(formas:{formaPagamento:string;total:number}[]){
 export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
   if (sessao.status === 'FECHADO') {
     const salvo = await get<any>('SELECT resumo_json FROM caixas_sessoes WHERE id = ?', [sessao.id]);
-    if (salvo?.resumo_json) return JSON.parse(salvo.resumo_json);
+    if (salvo?.resumo_json) {const r=JSON.parse(salvo.resumo_json) as ResumoCaixa;return {...r,ticketMedio:calcularTicketMedio(r.quantidadeVendas,r.totalVendas).ticketMedio};}
   }
   const vendas = await get<any>(`SELECT COUNT(*) AS quantidade, COALESCE(SUM(valor_total),0) AS total
     FROM vendas WHERE caixa_sessao_id = ? AND status = 'CONCLUIDA'`, [sessao.id]);
@@ -279,7 +280,7 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
   const registros = await all<any>("SELECT descricao, criado_em AS data, usuario_sessao_id AS usuarioId FROM auditoria_operacoes WHERE modulo = 'PDV' AND acao = 'MOVIMENTO_CAIXA' AND entidade = 'caixas_sessoes' AND entidade_id = ? ORDER BY id", [sessao.id]);
   const movimentos = registros.map(r => ({ ...JSON.parse(r.descricao), data: r.data, usuarioId: Number(r.usuarioId) }));
   const saldo = movimentos.reduce((total, m) => total + centavosPdv(saldoMovimento(m.tipo, m.valor)), 0) / 100;
-  return { quantidadeVendas: Number(vendas?.quantidade || 0), totalVendas: arredondar(Number(vendas?.total || 0)),
+  return { quantidadeVendas: Number(vendas?.quantidade || 0), totalVendas: arredondar(Number(vendas?.total || 0)), ticketMedio:calcularTicketMedio(Number(vendas?.quantidade||0),Number(vendas?.total||0)).ticketMedio,
     porForma, recebimentosPorForma, entradasPorForma, totalEntradas:arredondar(entradasPorForma.reduce((s,p)=>s+p.total,0)),
     totalAPrazo:arredondar(porForma.filter(p=>p.formaPagamento==='A_PRAZO').reduce((s,p)=>s+p.total,0)), ...totaisMaquinas(entradasPorForma),
     dinheiro: arredondar(dinheiro), valorEsperado: arredondar(Number(sessao.saldoInicial) + dinheiro + saldo), ...(movimentos.length ? { movimentos } : {}) };
@@ -287,7 +288,7 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
   const ehMatriz = await matriz(Number(sessao.lojaId));
-  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela };
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, ticketMedio:resumo.ticketMedio, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -332,6 +333,33 @@ export async function listarSessoesCaixa(usuario: UsuarioAcesso, lojaId?: number
   const sessoes = await all<any>(`${selecao} WHERE ${where.join(' AND ')} ORDER BY cs.aberto_em DESC, cs.id DESC LIMIT 500`, params);
   return Promise.all(sessoes.map(comResumo));
 }
+// Indicador comercial, somente leitura: não usa entradas financeiras, baixas
+// de fiado, pagamentos, lançamentos manuais ou movimentações do caixa.
+export async function relatorioTicketMedioPdv(usuario:UsuarioAcesso, lojaId:number, data:unknown=diaPdv(), periodo:unknown='dia') {
+  await garantirEstruturaCaixas();
+  if (!Number.isSafeInteger(lojaId) || lojaId<1 || !(await idsLojasHistorico(usuario)).includes(lojaId) || !await matriz(lojaId)) throw new Error('Relatório disponível somente para a Matriz autorizada.');
+  const intervalo=intervaloTicket(data,periodo);
+  const horario="SUBSTR(REPLACE(v.criado_em,' ','T'),1,19)";
+  // Limites UTC explícitos evitam depender do fuso do servidor SQLite/Postgres.
+  const casos=intervalo.limites.map(()=>`WHEN ${horario} < ? THEN ?`);
+  const agrupamento=casos.length ? `CASE ${casos.join(' ')} ELSE ? END` : '?';
+  const parametrosDias=intervalo.limites.flatMap((limite,i)=>[limite,intervalo.dias[i]]);
+  parametrosDias.push(intervalo.fim);
+  const parametros:any[]=[...parametrosDias,lojaId,intervalo.inicioUtc,intervalo.fimUtc];
+  const restricao=permiteHistoricoCompleto(usuario)?'':' AND cs.usuario_id=?';
+  if(restricao)parametros.push(usuario.id);
+  const linhas=await all<{dia:string;teste:number;quantidade:number;total:number}>(`
+    WITH classificadas AS (
+      SELECT ${agrupamento} AS dia, CASE WHEN ${vendaTesteSql()} THEN 1 ELSE 0 END AS teste, v.valor_total AS valor
+      FROM vendas v JOIN caixas_sessoes cs ON cs.id=v.caixa_sessao_id AND cs.loja_id=v.loja_id
+      WHERE v.loja_id=? AND v.status='CONCLUIDA' AND ${horario}>=? AND ${horario}<?${restricao}
+        AND EXISTS (SELECT 1 FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='ABERTURA_PDV_MATRIZ' AND a.entidade='caixas_sessoes' AND a.entidade_id=cs.id)
+    )
+    SELECT dia,teste,COUNT(*) AS quantidade,COALESCE(SUM(valor),0) AS total FROM classificadas GROUP BY dia,teste
+  `,parametros);
+  return {periodo:intervalo.periodo,inicio:intervalo.inicio,fim:intervalo.fim,...resumirTicketDias(intervalo.dias,linhas)};
+}
+
 // Consulta somente de leitura, por dia civil de São Paulo e exclusivamente da Matriz.
 export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown = diaPdv(), pagina: unknown = 1) {
   await garantirEstruturaCaixas();

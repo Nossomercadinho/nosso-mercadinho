@@ -1,0 +1,18 @@
+.ticket-dia {padding:12px;border:1px solid #d8e4f3;background:#f8fafc;border-radius:10px;display:grid;gap:8px;color:#172b43;}
+.ticket-dia h3 {font-size:16px;margin:0;}
+.ticket-resultados {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;}
+.ticket-valores {display:grid;gap:3px;padding:12px;background:#e9f3ff;border:1px solid #b2c9e6;border-radius:8px;color:#113a66;}
+.ticket-valores strong {font-size:26px;line-height:1.15;}
+.ticket-valores:nth-child(2) {background:#fff7ed;border-color:#fed7aa;color:#9a3412;}
+.ticket-filtros {display:flex;flex-wrap:wrap;align-items:end;gap:10px;}
+.ticket-filtros label {display:grid;gap:4px;flex:1;min-width:125px;font-weight:600;}
+.ticket-filtros select,.ticket-filtros input {min-height:40px;width:100%;border:1px solid #d1d5db;border-radius:6px;padding:6px;}
+.ticket-relatorio {display:grid;gap:12px;}
+.ticket-periodo {margin:0;color:#475569;font-weight:600;}
+.ticket-tabela {max-height:45vh;overflow:auto;}
+.ticket-tabela table {border-collapse:collapse;width:100%;font-size:14px;}
+.ticket-tabela th,.ticket-tabela td {padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;white-space:nowrap;}
+.ticket-tabela th:first-child,.ticket-tabela td:first-child{text-align:left;}
+.ticket-tabela thead th,.ticket-tabela tfoot th {background:#e9f3ff;color:#113a66;position:sticky;}
+.ticket-tabela thead th{top:0;}.ticket-tabela tfoot th{bottom:0;}
+.ticket-teste {display:flex;align-items:center;gap:8px;}

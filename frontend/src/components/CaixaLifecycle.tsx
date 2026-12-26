@@ -1,3 +1,4 @@
+import { TicketMedioDia } from './RelatorioTicketMedio';
 import CampoValor from './CampoValor';
 import { totaisMovimentosCaixa } from '../services/movimentosCaixa';
 import type { MovimentoCaixa } from '../services/movimentosCaixa';
@@ -12,9 +13,9 @@ export type MercadoCaixa = { id: number; nome: string; matriz?: boolean; locais:
 export type SessaoCaixa = {
   id: number; lojaId: number; lojaNome: string; localId: number; localNome: string;
   usuarioId: number; usuarioNome: string; abertoEm: string; fechadoEm?: string;
-  status: string; operador?: string | null; matriz?: boolean; modoTeste?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; conferenciaPendente?: {dia:string;horario:string} | null; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number; totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; totalSangrias?:number;
+  status: string; operador?: string | null; matriz?: boolean; modoTeste?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; conferenciaPendente?: {dia:string;horario:string} | null; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number; totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; totalSangrias?:number; ticketMedio?:number|null;
 };
-type ResumoCaixa = { quantidadeVendas: number; totalVendas: number; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[]; entradasPorForma?:{formaPagamento:string;total:number}[];totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; movimentos?: MovimentoCaixa[] };
+type ResumoCaixa = { quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[]; entradasPorForma?:{formaPagamento:string;total:number}[];totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; movimentos?: MovimentoCaixa[] };
 const moeda = (value: unknown) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export async function caixaRequest(path: string, options: RequestInit = {}) {
@@ -60,7 +61,7 @@ export function AberturaCaixa({ lojas, operadores, onOpened, onHistory, ultimoFe
   return <div className="cash-opening-layout">
     <div className="cash-opening-intro"><span className="page-kicker">INÍCIO DO EXPEDIENTE</span><h1>Vamos abrir o caixa?</h1><p>{matrizUnica ? 'Confirme o operador e informe o fundo de troco da Matriz. As vendas ficam vinculadas ao expediente.' : 'Escolha onde vai trabalhar e informe o fundo de troco. As vendas ficam vinculadas ao seu acesso e a este expediente.'}</p><div className="cash-operator"><span><Icon name="users" size={23} /></span><div><small>Responsável pela abertura</small><strong>{loginCaixa?.email || usuario.email || usuario.nome || 'Usuário conectado'}</strong><small>{bloqueado ? 'Conectado: '+(usuario.nome || 'Administrador') : usuario.papelNome || usuario.perfil}</small></div></div>{onHistory && <button type="button" className="cash-history-link" onClick={onHistory}><Icon name="clock" size={17} />Consultar histórico dos caixas<Icon name="arrow" size={16} /></button>}</div>
     <form className="cash-opening-form" onSubmit={abrir}>
-      {ultimoFechamento && <div className="cash-closed-notice" role="status"><Icon name="check" size={18} /><div><strong>Caixa #{ultimoFechamento.id} encerrado</strong><small>Diferença da conferência: {moeda(ultimoFechamento.diferenca)}</small>{ultimoFechamento.maquininhaLaranja!==undefined && <><small>Máquina laranja: {moeda(ultimoFechamento.maquininhaLaranja)}</small><small>Máquina amarela: {moeda(ultimoFechamento.maquininhaAmarela)}</small><small>Entradas: {moeda(ultimoFechamento.totalEntradas)} · A prazo: {moeda(ultimoFechamento.totalAPrazo)}</small>{ultimoFechamento.totalSangrias!==undefined && <small>Sangrias: {moeda(ultimoFechamento.totalSangrias)}</small>}</>}</div></div>}
+      {ultimoFechamento && <div className="cash-closed-notice" role="status"><Icon name="check" size={18} /><div><strong>Caixa #{ultimoFechamento.id} encerrado</strong><small>Diferença da conferência: {moeda(ultimoFechamento.diferenca)}</small>{ultimoFechamento.maquininhaLaranja!==undefined && <><small>Máquina laranja: {moeda(ultimoFechamento.maquininhaLaranja)}</small><small>Máquina amarela: {moeda(ultimoFechamento.maquininhaAmarela)}</small><small>Ticket médio do caixa{ultimoFechamento.modoTeste?" (teste)":""}: {ultimoFechamento.ticketMedio==null?"—":moeda(ultimoFechamento.ticketMedio)}</small><small>Entradas: {moeda(ultimoFechamento.totalEntradas)} · A prazo: {moeda(ultimoFechamento.totalAPrazo)}</small>{ultimoFechamento.totalSangrias!==undefined && <small>Sangrias: {moeda(ultimoFechamento.totalSangrias)}</small>}</>}</div></div>}
       <div className="cash-form-heading"><Icon name="store" size={21} /><div><h2>Abertura de caixa</h2><p>{matrizUnica ? 'Matriz · Área de venda' : 'PDV disponível conforme seu acesso'}</p></div></div>
       {!lojas.length ? <div className="cash-empty-access"><Icon name="shield" size={24} /><strong>PDV da Matriz indisponível</strong><p>Peça ao administrador que libere o acesso ao PDV da Matriz.</p></div> : <>
         {!matrizUnica && <label>Mercado<select required value={lojaId} onChange={event => { const next = lojas.find(item => String(item.id) === event.target.value); setLojaId(event.target.value); setLocalId(next?.locais.length === 1 ? String(next.locais[0].id) : ''); setSaldo(''); setOperador(''); }}><option value="">Escolha o mercado</option>{lojas.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></label>}
@@ -113,6 +114,7 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
         <div><small>Entradas recebidas</small><strong>{moeda(resumo.totalEntradas??entradas.filter(f=>f.formaPagamento!=='A_PRAZO').reduce((s,f)=>s+f.total,0))}</strong></div>
         <div><small>Vendas a prazo (não são entradas)</small><strong>{moeda(resumo.totalAPrazo??resumo.porForma.filter(f=>f.formaPagamento==='A_PRAZO').reduce((s,f)=>s+f.total,0))}</strong></div>
       </div>}
+      {session.matriz && session.diaOperacional && <TicketMedioDia lojaId={session.lojaId} data={session.diaOperacional} ativo={open}/>}
       <section className="cash-physical-summary" aria-label="Conferência do dinheiro físico">
         <h3>Dinheiro físico do caixa</h3>
         <dl>

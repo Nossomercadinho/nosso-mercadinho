@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso } from '../services/acessos.service';
-import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores, statusConferencia, conferirCaixaProgramado, historicoVendasPdv } from '../services/caixas.service';
+import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores, statusConferencia, conferirCaixaProgramado, historicoVendasPdv, relatorioTicketMedioPdv } from '../services/caixas.service';
 
 const router = Router();
 router.use(autorizarModulo('pdv', 'caixas'));
@@ -52,6 +52,10 @@ router.post('/:id/fechar', async (req: RequestAutenticada, res) => {
 router.get('/historico-vendas', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try { res.json({ sucesso:true, ...await historicoVendasPdv(await usuario(req), req.query.data, req.query.pagina) }); }
   catch (e:any) { res.status(400).json({sucesso:false,erro:e.message}); }
+});
+router.get('/relatorio-ticket-medio', async (req: RequestAutenticada, res) => {
+  try { res.json({sucesso:true,...await relatorioTicketMedioPdv(await usuario(req),Number(req.query.lojaId),req.query.data,req.query.periodo)}); }
+  catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.get('/:id', async (req: RequestAutenticada, res) => {
   try { res.json({ sucesso: true, ...await detalheSessaoCaixa(await usuario(req), Number(req.params.id)) }); }
