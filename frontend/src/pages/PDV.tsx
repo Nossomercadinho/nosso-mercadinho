@@ -5,6 +5,7 @@ import type { MercadoCaixa, SessaoCaixa, LoginCaixa } from '../components/CaixaL
 import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 import Dialog from "../components/Dialog";
+import HistoricoVendasPDV from "../components/HistoricoVendasPDV";
 import "./PDV.css";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -133,6 +134,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [locais, setLocais] = useState<LocalPdv[]>([]);
   const [mercados, setMercados] = useState<MercadoCaixa[]>([]);
   const [configOperadores, setConfigOperadores] = useState(false);
+  const [historicoVendasAberto, setHistoricoVendasAberto] = useState(false);
   const [podeConfigurar, setPodeConfigurar] = useState(false);
   const [listaOperadores, setListaOperadores] = useState('');
   const [loginCaixa, setLoginCaixa] = useState<LoginCaixa|null>(null);
@@ -241,7 +243,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const leitorDisponivel = Boolean(
     contextoCarregado && sessao && localId && !finalizando &&
     (!sessao.matriz || (operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente)) &&
-    !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !hortiAberto && !(mobile && checkoutOpen)
+    !historicoVendasAberto && !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !hortiAberto && !(mobile && checkoutOpen)
   );
 
   // O leitor USB simula um teclado. A operação normal fica com o cursor no
@@ -1091,7 +1093,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             <small>{sessao ? `${sessao.lojaNome} · ${sessao.localNome}` : 'Nosso Mercadinho · Abertura de caixa'}</small>
           </div>
         </div>
-        <div className="pos-topbar-actions">{!sessao && <a className="pos-session-close" href="/Nosso-Mercadinho-PDV.url" download>Baixar atalho do PDV</a>}{podeConfigurar && mercados.some(l=>l.matriz) && (!sessao || sessao.legado) && !itens.length && <button type="button" className="pos-session-close" onClick={()=>{setListaOperadores(operadores.join("\n"));setLoginConfigurado(loginCaixa?.email || '');setErroOperacao("");setConfigOperadores(true);}}>Configurar operadores</button>}
+        <div className="pos-topbar-actions">{!sessao && mercados.some(l=>l.matriz) && <button type="button" className="pos-history-button" onClick={()=>setHistoricoVendasAberto(true)}><Icon name="clock" size={18}/>Histórico de vendas</button>}{!sessao && <a className="pos-session-close" href="/Nosso-Mercadinho-PDV.url" download>Baixar atalho do PDV</a>}{podeConfigurar && mercados.some(l=>l.matriz) && (!sessao || sessao.legado) && !itens.length && <button type="button" className="pos-session-close" onClick={()=>{setListaOperadores(operadores.join("\n"));setLoginConfigurado(loginCaixa?.email || '');setErroOperacao("");setConfigOperadores(true);}}>Configurar operadores</button>}
           {sessao?.matriz && operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente && <><button type="button" className="pos-session-close" disabled={itens.length>0||finalizando} onClick={()=>{setOperadorEscolhido('');setOperadorConfirmado(false);setErroOperacao('');}}>Trocar operador</button>{[['SUPRIMENTO','Suprimento'],['SANGRIA','Sangria'],['TROCA','Troca de dinheiro'],['DESPESA','Despesa']].map(([tipo,label])=><button key={tipo} type="button" className="pos-session-close" disabled={finalizando||itens.length>0} onClick={()=>{setMovimento(tipo);setMovValor('');setMovMotivo('');setErroOperacao('');}}>{label}</button>)}</>}
           {sessao && <button type="button" className="pos-session-close"  disabled={finalizando || itens.length > 0 || Boolean(sessao.matriz && !operadorConfirmado)} title={itens.length ? 'Conclua ou limpe a venda antes de fechar o caixa' : 'Conferir e encerrar o expediente'} onClick={() => setFecharAberto(true)}><Icon name="calendar" size={16} />Fechar caixa</button>}
           <span className={sessao ? "pos-status ready" : "pos-status"}>
@@ -1122,10 +1124,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               <span style={sessao.modoTeste ? {color:"#92400e",fontWeight:800}:undefined}>{sessao.modoTeste ? "MODO TESTE ATÉ 31/12" : "ATENDIMENTO"}</span>
               <h1>Nova venda</h1>
             </div>
-            <span className="pos-location">
-              <Icon name="store" size={16} />
-              {sessao.localNome}
-            </span>
+            {sessao.matriz ? <button type="button" className="pos-history-button" disabled={finalizando} onClick={()=>setHistoricoVendasAberto(true)}><Icon name="clock" size={18}/>Histórico de vendas</button> : <span className="pos-location"><Icon name="store" size={16}/>{sessao.localNome}</span>}
           </div>
 
           <form ref={scanner} className="pos-scanner" onSubmit={buscarProduto}>
@@ -1370,6 +1369,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         </>
       )}
       </>}
+      {historicoVendasAberto && <HistoricoVendasPDV close={()=>setHistoricoVendasAberto(false)}/>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
       <Dialog open={hortiAberto && !sessao?.conferenciaPendente} title="Frutas e verduras — valor da venda" close={()=>{if(!hortiSalvando)setHortiAberto(false);}}>

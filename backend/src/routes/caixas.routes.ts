@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
 import { obterUsuarioAcesso } from '../services/acessos.service';
-import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores, statusConferencia, conferirCaixaProgramado } from '../services/caixas.service';
+import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores, statusConferencia, conferirCaixaProgramado, historicoVendasPdv } from '../services/caixas.service';
 
 const router = Router();
 router.use(autorizarModulo('pdv', 'caixas'));
@@ -48,6 +48,10 @@ router.post('/:id/movimentar', autorizarModulo('pdv'), async (req: RequestAutent
 router.post('/:id/fechar', async (req: RequestAutenticada, res) => {
   try { res.json({ sucesso: true, ...await fecharCaixa(await usuario(req), Number(req.params.id), req.body || {}) }); }
   catch (e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.get('/historico-vendas', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
+  try { res.json({ sucesso:true, ...await historicoVendasPdv(await usuario(req), req.query.data, req.query.pagina) }); }
+  catch (e:any) { res.status(400).json({sucesso:false,erro:e.message}); }
 });
 router.get('/:id', async (req: RequestAutenticada, res) => {
   try { res.json({ sucesso: true, ...await detalheSessaoCaixa(await usuario(req), Number(req.params.id)) }); }

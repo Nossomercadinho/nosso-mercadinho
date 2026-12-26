@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv } from '../domain/pdv-operacao';
+import { TIPOS_MOVIMENTO, operadorValido, saldoMovimento, somarFormas, diaPdv, ORIGEM_FECHAMENTO_PDV, centavosPdv, horarioConferenciaPendente, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv, vendaTesteSql } from '../domain/pdv-operacao';
 import { buscarFechamento, salvarFechamento } from './fechamento-diario.service';
 import { UsuarioAcesso, lojaPermitida, listarLojasPermitidas, obterUsuarioAcesso } from './acessos.service';
 
@@ -277,6 +277,44 @@ export async function listarSessoesCaixa(usuario: UsuarioAcesso, lojaId?: number
   if (!permiteHistoricoCompleto(usuario)) { where.push('cs.usuario_id = ?'); params.push(usuario.id); }
   const sessoes = await all<any>(`${selecao} WHERE ${where.join(' AND ')} ORDER BY cs.aberto_em DESC, cs.id DESC LIMIT 500`, params);
   return Promise.all(sessoes.map(comResumo));
+}
+// Consulta somente de leitura, por dia civil de São Paulo e exclusivamente da Matriz.
+export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown = diaPdv(), pagina: unknown = 1) {
+  await garantirEstruturaCaixas();
+  if (typeof data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Informe uma data válida.');
+  const inicio = new Date(data + 'T00:00:00-03:00');
+  if (!Number.isFinite(inicio.getTime()) || diaPdv(inicio) !== data) throw new Error('Informe uma data válida.');
+  const numeroPagina = Number(pagina);
+  if (!Number.isSafeInteger(numeroPagina) || numeroPagina < 1 || numeroPagina > 100000) throw new Error('Página inválida.');
+  const limite = 50;
+  const ids = await idsLojasHistorico(usuario);
+  const vazio = { data, pagina: numeroPagina, totalPaginas: 1, quantidade: 0, realTotal: 0, testeTotal: 0, vendas: [] };
+  if (!ids.length) return vazio;
+  const fim = new Date(inicio.getTime() + 86400000);
+  const where = [`v.loja_id IN (${ids.map(() => '?').join(',')})`,
+    "REPLACE(v.criado_em,' ','T') >= ?", "REPLACE(v.criado_em,' ','T') < ?"];
+  const params: any[] = [...ids, inicio.toISOString().slice(0,19), fim.toISOString().slice(0,19)];
+  if (!permiteHistoricoCompleto(usuario)) { where.push('cs.usuario_id = ?'); params.push(usuario.id); }
+  const base = `FROM vendas v JOIN lojas l ON l.id=v.loja_id AND l.tipo='MATRIZ'
+    JOIN caixas_sessoes cs ON cs.id=v.caixa_sessao_id AND cs.loja_id=v.loja_id WHERE ${where.join(' AND ')}`;
+  const teste = vendaTesteSql();
+  const resumo = await get<any>(`SELECT COUNT(*) AS quantidade,
+    COALESCE(SUM(CASE WHEN v.status='CONCLUIDA' AND NOT (${teste}) THEN v.valor_total ELSE 0 END),0) AS realTotal,
+    COALESCE(SUM(CASE WHEN v.status='CONCLUIDA' AND (${teste}) THEN v.valor_total ELSE 0 END),0) AS testeTotal ${base}`, params);
+  const vendas = await all<any>(`SELECT v.id,v.status,v.valor_total AS total,v.criado_em AS data,v.observacao,v.caixa_sessao_id AS caixaId,
+    CASE WHEN ${teste} THEN 1 ELSE 0 END AS modoTeste,
+    (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria
+    ${base} ORDER BY REPLACE(v.criado_em,' ','T') DESC,v.id DESC LIMIT ? OFFSET ?`, [...params, limite, (numeroPagina-1)*limite]);
+  const quantidade = Number(resumo?.quantidade || 0);
+  const resposta = { ...vazio, quantidade, totalPaginas: Math.max(1, Math.ceil(quantidade/limite)), realTotal: arredondar(Number(resumo?.realTotal||0)), testeTotal: arredondar(Number(resumo?.testeTotal||0)) };
+  if (!vendas.length) return resposta;
+  const vendaIds = vendas.map(v=>v.id);
+  const marcas = vendaIds.map(()=>'?').join(',');
+  const itens = await all<any>(`SELECT venda_id AS vendaId,id,descricao,quantidade,preco_unitario AS precoUnitario,subtotal FROM venda_itens WHERE venda_id IN (${marcas}) ORDER BY id`, vendaIds);
+  const pagamentos = await all<any>(`SELECT venda_id AS vendaId,id,forma_pagamento AS formaPagamento,valor FROM venda_pagamentos WHERE venda_id IN (${marcas}) ORDER BY id`, vendaIds);
+  return {...resposta, vendas: vendas.map(({operadorAuditoria,...v})=>({...v, modoTeste: Number(v.modoTeste)===1,
+    operador: operadorVendaAuditada(operadorAuditoria), itens: itens.filter(i=>Number(i.vendaId)===Number(v.id)),
+    pagamentos: pagamentos.filter(p=>Number(p.vendaId)===Number(v.id))}))};
 }
 export async function detalheSessaoCaixa(usuario: UsuarioAcesso, id: number) {
   await garantirEstruturaCaixas();

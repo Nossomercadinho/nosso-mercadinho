@@ -210,6 +210,11 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const vendaNota=await request('/vendas',1,'POST',{operador:'05 - ANA FLAVIA',observacao:'Produto procurado no teste',itens:[{produtoId:manual.id,quantidade:1,ajustePrecoId:ajustada.ajustePrecoId}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_AMARELA',valor:11}]},201);
     assert.ok(vendaNota.criadoEm);assert.equal(vendaNota.operador,'05 - ANA FLAVIA');assert.equal(vendaNota.modoTeste,opened.modoTeste);assert.equal(vendaNota.valorTotal,13);
     assert.equal((await request('/vendas/pdv/produto/'+manual.ean,1)).produto.precoVenda,13);
+    const historicoPdv = await request('/caixas/historico-vendas?data='+dia,1);
+    const registroPdv = historicoPdv.vendas.find(v=>v.id===vendaNota.vendaId);
+    assert.equal(registroPdv.operador,'05 - ANA FLAVIA');assert.equal(registroPdv.modoTeste,opened.modoTeste);
+    assert.equal(registroPdv.itens[0].subtotal,13);assert.equal(registroPdv.pagamentos.length,2);
+    assert.equal(registroPdv.observacao,'Produto procurado no teste');
     const ajuste=(await request('/vendas-gestao/'+vendaNota.vendaId,1)).ajustesPreco[0];assert.equal(ajuste.novoPreco,13);assert.equal(ajuste.precoAnterior,12);assert.equal(ajuste.operador,'05 - ANA FLAVIA');assert.equal(ajuste.motivo,undefined);
     const vendasMatriz=await request('/vendas-gestao?lojaId=1&dataInicio=2020-01-01&dataFim=2099-01-01',1);
     const linha=vendasMatriz.vendas.find(v=>v.id===vendaNota.vendaId);assert.equal(linha.operador,'05 - ANA FLAVIA');assert.equal(linha.observacao,'Produto procurado no teste');assert.equal(linha.modoTeste,opened.modoTeste);assert.equal(vendasMatriz.resumo.total,opened.modoTeste ? 0 : 13);assert.equal(vendasMatriz.resumoTeste.total,opened.modoTeste ? 13 : 0);

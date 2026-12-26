@@ -1315,3 +1315,40 @@
 .pos-horti-grid button.selected {background:#166534;color:white;}
 .pos .pos-credit-values {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:5px;font-size:12px;}
 .pos .pos-credit-values b {display:block;color:#172b43;font-size:15px;}
+
+/* Consulta de vendas sem sair da frente de caixa. */
+.pos .pos-history-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:9px 14px; border:2px solid #1d4ed8; border-radius:8px; background:#eff6ff; color:#153e9f; font-size:16px; font-weight:800; white-space:nowrap; cursor:pointer; }
+.pos .pos-history-button:hover { background:#dbeafe; }
+.pos .pos-history-button:disabled { opacity:.55; cursor:not-allowed; }
+.pos .app-dialog:has(.pos-sales-history) { width:min(860px,calc(100% - 24px)); }
+.pos-sales-history { display:grid; gap:14px; color:#172b43; font-size:16px; }
+.pos-history-filter { display:flex; align-items:flex-end; flex-wrap:wrap; gap:10px; }
+.pos-history-filter label { display:grid; gap:5px; font-weight:700; }
+.pos-history-filter input,.pos-sales-history button { min-height:42px; padding:9px 14px; font:inherit; border:1px solid #94a3b8; border-radius:7px; background:#fff; color:#172b43; }
+.pos-sales-history button { font-weight:750; cursor:pointer; }
+.pos-sales-history button:disabled { opacity:.45; cursor:not-allowed; }
+.pos-history-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:8px; }
+.pos-history-totals > div { border:1px solid #cbd5e1; border-radius:8px; padding:11px; display:grid; gap:5px; background:#f8fafc; }
+.pos-history-totals > div:nth-child(2) { background:#fffbeb; border-color:#f59e0b; }
+.pos-history-totals strong { font-size:23px; line-height:1.2; }
+.pos-history-list { display:grid; gap:8px; }
+.pos-history-sale { border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; }
+.pos-history-sale summary { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; cursor:pointer; background:#f8fafc; }
+.pos-history-sale summary::before { content:'+'; font-size:21px; color:#1d4ed8; font-weight:800; }
+.pos-history-sale[open] summary::before { content:'−'; }
+.pos-history-sale summary > div { display:grid; gap:4px; flex:1; }
+.pos-history-sale summary > div:last-child { text-align:right; }
+.pos-history-sale summary strong { font-size:18px; }
+.pos-history-sale summary span { font-size:14px; }
+.pos-history-tags { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; }
+.pos-history-tags b { border-radius:5px; background:#fef3c7; color:#78350f; padding:3px 7px; }
+.pos-history-tags .concluida { background:#dcfce7; color:#166534; }
+.pos-history-tags .cancelada { background:#fee2e2; color:#991b1b; }
+.pos-history-detail { padding:12px; }
+.pos-history-detail h3 { font-size:16px; margin:8px 0; }
+.pos-history-line { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid #e2e8f0; }
+.pos-history-line strong { white-space:nowrap; }
+.pos-history-pagination { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.pos-sales-history .pos-history-back { background:#166534; color:#fff; border-color:#166534; }
+.pos-history-error { color:#991b1b; font-weight:700; }
+@media(max-width:550px) { .pos .pos-history-button { font-size:14px; padding:7px 9px; } .pos-history-sale summary { gap:7px; padding:8px; } }
