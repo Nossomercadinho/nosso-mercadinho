@@ -630,7 +630,7 @@ export default function Vendas() {
                     <h3>Ajustes de preço</h3>
                     {detalhe.ajustesPreco.map((a:any)=><div key={a.id} style={{padding:'9px 0',borderBottom:'1px solid #ddd',overflowWrap:'anywhere'}}>
                       <strong>{a.produto} — {moeda(a.precoAnterior)} → {moeda(a.novoPreco)}</strong>
-                      <div>{a.tipo==='MATRIZ' ? 'Novo preço da Matriz' : 'Somente nesta venda'} · {a.operador || 'Login'} · {dataHora(a.criadoEm)}</div>
+                      <div>{a.tipo==='MATRIZ' ? 'Novo preço da Matriz' : 'Somente nesta venda'} · {a.operador || 'Login'} · {dataHora(a.aplicadoEm || a.criadoEm)}</div>
                       <div>Motivo: {a.motivo}</div>
                     </div>)}
                   </>}

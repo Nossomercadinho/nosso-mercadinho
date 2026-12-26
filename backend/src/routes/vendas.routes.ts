@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { consultarNomeProdutoExterno } from '../services/consulta-ean.service';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
-import { buscarProdutoPdv, cadastrarPrecoPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
+import { buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida } from '../services/acessos.service';
 import { exigirSessaoAberta, obterExecutorUsuario } from '../services/caixas.service';
 
@@ -59,6 +59,14 @@ router.post('/pdv/cadastro-rapido', autorizarModulo('pdv'), async (req: RequestA
     const executor = await obterExecutorUsuario(acesso);
     res.json({ sucesso: true, produto: await cadastrarPrecoPdv(lojaId,localId,req.body,acesso.id,executor.id,sessao.id,req.body?.operador) });
   } catch(e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }
+});
+router.post('/pdv/ajustar-preco', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{
+  try {
+    const {acesso,sessao,lojaId,localId}=await destinoPdv(req);
+    const executor=await obterExecutorUsuario(acesso);
+    const resultado=await ajustarPrecoMatrizPdv(lojaId,localId,req.body,acesso.id,executor.id,sessao.id,req.body?.operador);
+    res.json({sucesso:true,...resultado});
+  } catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.post('/', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try {

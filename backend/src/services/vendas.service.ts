@@ -14,7 +14,8 @@ type AjustePreco = {
 type ItemVendaEntrada = {
   produtoId: number;
   quantidade: number | string;
-  ajustePreco?: AjustePreco;
+  ajustePreco?: AjustePreco; // compatibilidade de clientes em atualização
+  ajustePrecoId?: number;
 };
 
 type PagamentoVendaEntrada = {
@@ -82,12 +83,32 @@ function validarAjustePreco(valor: unknown): AjustePreco | null {
   if (valor === undefined || valor === null) return null;
   if (typeof valor !== 'object' || Array.isArray(valor)) throw new Error('Ajuste de preço inválido.');
   const a = valor as Partial<AjustePreco>;
-  if (a.tipo !== 'VENDA' && a.tipo !== 'MATRIZ') throw new Error('Escolha onde aplicar o ajuste de preço.');
+  if (a.tipo !== 'MATRIZ') throw new Error('O ajuste de preço pelo PDV deve ser permanente na Matriz. Atualize o PDV.');
   const precoValido = (n: unknown): n is number =>
     typeof n === 'number' && Number.isFinite(n) && n >= 0.01 && n <= 999999999.99 && Math.abs(Math.round(n * 100) - n * 100) < 0.0001;
   if (!precoValido(a.precoAnterior) || !precoValido(a.novoPreco)) throw new Error('Informe um preço válido, positivo e com até duas casas decimais.');
   if (typeof a.motivo !== 'string' || a.motivo.trim().length < 3 || a.motivo.trim().length > 300) throw new Error('Informe o motivo do ajuste de preço (3 a 300 caracteres).');
   return { tipo:a.tipo, precoAnterior:arredondar(a.precoAnterior), novoPreco:arredondar(a.novoPreco), motivo:a.motivo.trim() };
+}
+
+// Ajuste definitivo solicitado no caixa. A alteração independe da conclusão da venda.
+export async function ajustarPrecoMatrizPdv(lojaId:number,localId:number,dados:any,usuarioId:number,executorId:number,caixaSessaoId:number,operador:string) {
+  await garantirPrecosCatalogoLoja();
+  const produtoId = Number(dados.produtoId);
+  const ajuste = validarAjustePreco({...dados,tipo:'MATRIZ'});
+  if (!ajuste || !Number.isSafeInteger(produtoId) || produtoId < 1 || ajuste.novoPreco === ajuste.precoAnterior) throw new Error('Informe um novo preço válido.');
+  return transacaoCaixa(async()=>{
+    const sessao = await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id JOIN locais_estoque le ON le.id=cs.local_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO' AND l.ativo=1 AND le.ativo=1 AND le.permite_venda=1",[caixaSessaoId,usuarioId,lojaId,localId]);
+    if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
+    await exigirLoginCaixa(lojaId,usuarioId);
+    await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
+    const produto = await get<any>("SELECT p.id,p.ean,p.nome,pl.preco_venda FROM produtos p JOIN produtos_lojas pl ON pl.produto_id=p.id WHERE p.id=? AND p.ativo=1 AND pl.loja_id=? AND pl.ativo=1",[produtoId,lojaId]);
+    if (!produto || arredondar(numero(produto.preco_venda))!==ajuste.precoAnterior) throw new Error('O preço do catálogo mudou. Remova o produto e adicione novamente para conferir o preço atual.');
+    const atualizado = await run("UPDATE produtos_lojas SET preco_venda=?,precos_personalizados=1,atualizado_em=CURRENT_TIMESTAMP WHERE produto_id=? AND loja_id=? AND ativo=1 AND ROUND(preco_venda * 100)=?",[ajuste.novoPreco,produtoId,lojaId,Math.round(ajuste.precoAnterior*100)]);
+    if (atualizado.changes!==1) throw new Error('Preço alterado por outro usuário. Confira o valor atual.');
+    const registro = await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_PRECO_MATRIZ','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({...ajuste,produtoId,produto:produto.nome,lojaId,caixaSessaoId,operador,modoTeste:modoTestePdv(sessao.abertoEm)})]);
+    return {produto:await buscarProdutoPdv(produto.ean,lojaId,localId),ajustePrecoId:registro.lastID};
+  });
 }
 
 export async function ajustesPrecoDaVenda(vendaId: number) {
@@ -493,15 +514,17 @@ export async function criarVenda(dados: CriarVendaPayload) {
     throw new Error('Este local não está habilitado para vendas.');
   }
 
-  const agrupados = new Map<number, {quantidade: number; ajuste: AjustePreco | null}>();
+  const agrupados = new Map<number, {quantidade: number; ajuste: AjustePreco | null; ajustePrecoId: number | null}>();
   for (const item of dados.itens) {
     const produtoId = Number(item.produtoId);
     const quantidade = numero(item.quantidade);
     if (!Number.isSafeInteger(produtoId) || produtoId < 1 || quantidade <= 0) throw new Error('Item de venda inválido.');
     const ajuste = validarAjustePreco(item.ajustePreco);
+    const ajustePrecoId = item.ajustePrecoId == null ? null : Number(item.ajustePrecoId);
+    if (ajustePrecoId !== null && (!Number.isSafeInteger(ajustePrecoId) || ajustePrecoId < 1 || ajuste)) throw new Error('Registro do ajuste de preço inválido.');
     const anterior = agrupados.get(produtoId);
-    if (anterior && JSON.stringify(anterior.ajuste) !== JSON.stringify(ajuste)) throw new Error('O mesmo produto precisa ter um único ajuste de preço na venda.');
-    agrupados.set(produtoId, {quantidade:(anterior?.quantidade || 0) + quantidade, ajuste});
+    if (anterior && (JSON.stringify(anterior.ajuste) !== JSON.stringify(ajuste) || anterior.ajustePrecoId !== ajustePrecoId)) throw new Error('O mesmo produto precisa ter um único ajuste de preço na venda.');
+    agrupados.set(produtoId, {quantidade:(anterior?.quantidade || 0) + quantidade, ajuste, ajustePrecoId});
   }
 
   return transacaoCaixa(async () => {
@@ -517,7 +540,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
     const itensPreparados: any[] = [];
     let total = 0;
 
-    for (const [produtoId, {quantidade, ajuste}] of agrupados.entries()) {
+    for (const [produtoId, {quantidade, ajuste, ajustePrecoId}] of agrupados.entries()) {
       const produto = await get<any>(
         `
           SELECT
@@ -559,6 +582,13 @@ export async function criarVenda(dados: CriarVendaPayload) {
       if (precoCatalogo <= 0) throw new Error(`Preço inválido para ${produto.nome}.`);
       if (ajuste && !matriz) throw new Error('Ajuste de preço pelo PDV exclusivo da Matriz.');
       if (ajuste && ajuste.precoAnterior !== precoCatalogo) throw new Error(`O preço de ${produto.nome} mudou no catálogo. Remova e adicione o produto novamente antes de ajustá-lo.`);
+      let ajusteAplicado: any = null;
+      if (ajustePrecoId !== null) {
+        const registro = matriz && await get<any>("SELECT descricao,criado_em AS criadoEm FROM auditoria_operacoes WHERE id=? AND modulo='PDV' AND acao='AJUSTE_PRECO_MATRIZ' AND entidade='caixas_sessoes' AND entidade_id=? AND usuario_sessao_id=?", [ajustePrecoId,dados.caixaSessaoId,dados.usuarioId]);
+        const a = registro ? JSON.parse(registro.descricao) : null;
+        if (!a || Number(a.produtoId)!==produtoId || Number(a.lojaId)!==dados.lojaId || Number(a.novoPreco)!==precoCatalogo) throw new Error(`O preço de ${produto.nome} mudou. Remova e adicione novamente.`);
+        ajusteAplicado = {...a,ajustePrecoId,aplicadoEm:registro.criadoEm};
+      }
       const preco = ajuste ? ajuste.novoPreco : precoCatalogo;
 
       const subtotal = arredondar(preco * quantidade);
@@ -571,6 +601,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
         quantidade,
         preco,
         ajuste: ajuste && ajuste.novoPreco !== precoCatalogo ? ajuste : null,
+        ajusteAplicado,
         subtotal,
         saldo,
         custoMedio: numero(produto.custo_medio),
@@ -707,6 +738,9 @@ export async function criarVenda(dados: CriarVendaPayload) {
           if (atualizado.changes !== 1) throw new Error(`O preço de ${item.nome} mudou. Confira o cadastro antes de concluir.`);
         }
         await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_PRECO','vendas',?,?)", [dados.executorId,dados.usuarioId,venda.lastID,JSON.stringify({...ajuste,produtoId:item.produtoId,produto:item.nome,quantidade:item.quantidade,lojaId:dados.lojaId,caixaSessaoId:dados.caixaSessaoId,operador:dados.operador,modoTeste})]);
+      }
+      if (item.ajusteAplicado) {
+        await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','AJUSTE_PRECO','vendas',?,?)",[dados.executorId,dados.usuarioId,venda.lastID,JSON.stringify({...item.ajusteAplicado,quantidade:item.quantidade})]);
       }
       if (modoTeste) continue; // Teste registra o item, mas não altera estoque real.
       let saldoRegistro = await get<any>(

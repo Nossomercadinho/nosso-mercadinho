@@ -51,7 +51,6 @@ type ProdutoPdv = {
   quantidade_disponivel?: number;
 };
 
-type AjustePrecoPdv = {tipo:'VENDA'|'MATRIZ';precoAnterior:number;novoPreco:number;motivo:string};
 type ItemCarrinho = {
   produtoId: number;
   ean: string;
@@ -60,7 +59,7 @@ type ItemCarrinho = {
   foto?: string | null;
   unidadeMedida: string;
   precoUnitario: number;
-  ajustePreco?: AjustePrecoPdv;
+  ajustePrecoId?: number;
   quantidadeDisponivel: number;
   quantidade: number;
 };
@@ -141,7 +140,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [novoPreco, setNovoPreco] = useState('');
   const inputNovoPreco = useRef<HTMLInputElement>(null);
   const [motivoPreco, setMotivoPreco] = useState('');
-  const [tipoPreco, setTipoPreco] = useState<'VENDA'|'MATRIZ'>('VENDA');
+  const [salvandoPreco, setSalvandoPreco] = useState(false);
   const [erroPreco, setErroPreco] = useState('');
   const [rapido, setRapido] = useState<ProdutoPdv | null>(null);
   const [rapidoNome, setRapidoNome] = useState('');
@@ -339,7 +338,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                 ...item,
                 quantidade: item.quantidade + 1,
                 quantidadeDisponivel: disponivel,
-                precoUnitario: item.ajustePreco ? item.precoUnitario : preco,
+                precoUnitario: preco,
+                ajustePrecoId: item.precoUnitario === preco ? item.ajustePrecoId : undefined,
               }
             : item,
         );
@@ -517,18 +517,18 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     fecharSugestoes();
     setItemPreco(item);
     setNovoPreco(item.precoUnitario.toFixed(2));
-    setMotivoPreco(item.ajustePreco?.motivo || '');
-    setTipoPreco(item.ajustePreco?.tipo || 'VENDA');
+    setMotivoPreco('');
     setErroPreco('');
   }
   function cancelarAjustePreco() {
+    if (salvandoPreco) return;
     setItemPreco(null);
     setErroPreco('');
   }
-  function salvarAjustePreco(event: FormEvent) {
+  async function salvarAjustePreco(event: FormEvent) {
     event.preventDefault();
-    if (!sessao?.matriz || !itemPreco || finalizando || sessao.conferenciaPendente) return;
-    const precoAnterior = itemPreco.ajustePreco?.precoAnterior ?? itemPreco.precoUnitario;
+    if (!sessao?.matriz || !itemPreco || finalizando || salvandoPreco || sessao.conferenciaPendente) return;
+    const precoAnterior = itemPreco.precoUnitario;
     const preco = Number(novoPreco);
     const motivo = motivoPreco.trim();
     if (!Number.isFinite(preco) || preco < 0.01 || preco > 999999999.99 || Math.abs(preco * 100 - Math.round(preco * 100)) > 0.0001) {
@@ -538,17 +538,19 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     if (ajustado !== precoAnterior && (motivo.length < 3 || motivo.length > 300)) {
       setErroPreco('Informe o motivo do ajuste (3 a 300 caracteres).'); return;
     }
-    if (ajustado !== precoAnterior && tipoPreco === 'MATRIZ' && !window.confirm('Ao concluir esta venda, o preço da Matriz será alterado de '+moeda(precoAnterior)+' para '+moeda(ajustado)+'. Os outros mercados não serão alterados. Confirmar?')) return;
-    setItens(atuais => atuais.map(item => item.produtoId !== itemPreco.produtoId ? item : {
-      ...item, precoUnitario: ajustado,
-      ajustePreco: ajustado === precoAnterior ? undefined : {tipo:tipoPreco,precoAnterior,novoPreco:ajustado,motivo}
-    }));
-    if (ajustado !== itemPreco.precoUnitario) {
+    if (ajustado === precoAnterior) {cancelarAjustePreco();return;}
+    setSalvandoPreco(true); setErroPreco('');
+    try {
+      const resposta = await fetchAutenticado(`${API}/vendas/pdv/ajustar-preco`,{method:'POST',body:JSON.stringify({produtoId:itemPreco.produtoId,precoAnterior,novoPreco:ajustado,motivo,operador:sessao.operador,lojaId,localId:sessao.localId})});
+      const dados=await resposta.json();
+      if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível salvar o preço.');
+      setItens(atuais=>atuais.map(item=>item.produtoId!==itemPreco.produtoId ? item : {...item,precoUnitario:numero(dados.produto.precoVenda),ajustePrecoId:dados.ajustePrecoId}));
       setRecebido('');
-      if (pagamentosExtras.length) {setPagamentosExtras([]);setMensagem('Preço ajustado. Informe novamente o pagamento misto.');}
-    }
-    setErro('');
-    cancelarAjustePreco();
+      if (pagamentosExtras.length) setPagamentosExtras([]);
+      setMensagem(pagamentosExtras.length ? 'Preço atualizado na Matriz. Informe novamente o pagamento misto.' : 'Preço atualizado na Matriz.');
+      setErro('');setItemPreco(null);
+    } catch(error) {setErroPreco(error instanceof Error ? error.message : 'Não foi possível salvar o preço.');}
+    finally {setSalvandoPreco(false);}
   }
   function alterarQuantidade(produtoId: number, novaQuantidade: number) {
     setErro("");
@@ -659,7 +661,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           itens: itens.map((item) => ({
             produtoId: item.produtoId,
             quantidade: item.quantidade,
-            ajustePreco: item.ajustePreco,
+            ajustePrecoId: item.ajustePrecoId,
           })),
           pagamentos: [
             {
@@ -1187,7 +1189,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                         {/^990\d{16}$/.test(item.ean) ? "Código interno" : item.ean} · {item.quantidade > item.quantidadeDisponivel && <strong style={{color:'#b45309'}}>Estoque insuficiente · </strong>}{moeda(item.precoUnitario)} /{" "}
                         {item.unidadeMedida || "un."}
                       </small>
-                      {sessao.matriz && <button type="button" className={`pos-adjust-price${item.ajustePreco ? ' adjusted' : ''}`} disabled={finalizando} aria-label={'Ajustar preço de '+item.nome} onClick={()=>abrirAjustePreco(item)}>{item.ajustePreco ? 'Preço ajustado' : 'Ajustar preço'}</button>}
+                      {sessao.matriz && <button type="button" className={`pos-adjust-price${item.ajustePrecoId ? ' adjusted' : ''}`} disabled={finalizando} aria-label={'Ajustar preço de '+item.nome} onClick={()=>abrirAjustePreco(item)}>{item.ajustePrecoId ? 'Preço atualizado' : 'Ajustar preço'}</button>}
                       </div>
                     </div>
                     <div className="pos-quantity">
@@ -1284,19 +1286,15 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
-      <Dialog open={Boolean(itemPreco) && !sessao?.conferenciaPendente} title="Ajustar preço" close={cancelarAjustePreco}>
+      <Dialog open={Boolean(itemPreco) && !sessao?.conferenciaPendente} title="Ajustar preço da Matriz" close={cancelarAjustePreco}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarAjustePreco}>
           <strong>{itemPreco?.nome}</strong>
-          <p>Preço do catálogo da Matriz: <strong>{moeda(itemPreco?.ajustePreco?.precoAnterior ?? itemPreco?.precoUnitario)}</strong> por unidade.</p>
-          <label>Novo preço de venda por unidade<input ref={inputNovoPreco} type="number" min=".01" max="999999999.99" step=".01" inputMode="decimal" required value={novoPreco} onChange={e=>setNovoPreco(e.target.value)} /></label>
-          <fieldset className="pos-adjust-scope"><legend>Onde ajustar?</legend>
-            <label><input type="radio" name="tipo-preco" checked={tipoPreco==='VENDA'} onChange={()=>setTipoPreco('VENDA')}/><span>Somente nesta venda</span></label>
-            <label><input type="radio" name="tipo-preco" checked={tipoPreco==='MATRIZ'} onChange={()=>setTipoPreco('MATRIZ')}/><span>Salvar novo preço da Matriz</span></label>
-          </fieldset>
-          {tipoPreco==='MATRIZ' && <p className="pos-adjust-warning" role="status">O catálogo da Matriz será atualizado ao concluir a venda. Os outros mercados não serão alterados.</p>}
-          <label>Motivo do ajuste<input type="text" maxLength={300} placeholder="Ex.: preço da etiqueta, promoção ou correção" value={motivoPreco} onChange={e=>setMotivoPreco(e.target.value)}/></label>
+          <p>Preço do catálogo da Matriz: <strong>{moeda(itemPreco?.precoUnitario)}</strong> por unidade.</p>
+          <label>Novo preço de venda por unidade<input ref={inputNovoPreco} type="number" min=".01" max="999999999.99" step=".01" inputMode="decimal" required disabled={salvandoPreco} value={novoPreco} onChange={e=>setNovoPreco(e.target.value)} /></label>
+          <p className="pos-adjust-warning" role="status">O novo preço será salvo imediatamente no catálogo da Matriz, inclusive para as próximas vendas. Os outros mercados não serão alterados.</p>
+          <label>Motivo do ajuste<input type="text" maxLength={300} disabled={salvandoPreco} placeholder="Ex.: preço da etiqueta, promoção ou correção" value={motivoPreco} onChange={e=>setMotivoPreco(e.target.value)}/></label>
           {erroPreco && <p role="alert" className="pos-alert">{erroPreco}</p>}
-          <button type="submit" className="primary-button">Aplicar preço</button>
+          <button type="submit" className="primary-button" disabled={salvandoPreco}>{salvandoPreco ? "Salvando…" : "Salvar preço da Matriz"}</button>
         </form>
       </Dialog>
       <Dialog open={Boolean(rapido) && !sessao?.conferenciaPendente} title={rapido?.ean ? "Cadastro rápido · Matriz" : "Cadastrar produto sem código"} close={()=>{if(!salvandoOperacao)setRapido(null);}}><form className="cash-closing-form" onSubmit={salvarRapido}>{rapido?.ean ? <p>EAN: {rapido.ean}</p> : <p>O sistema criará um código interno. Nas próximas vendas, basta buscar o produto pelo nome.</p>}<label>Nome do produto<input required maxLength={200} value={rapidoNome} placeholder="Ex.: Pão francês unidade" readOnly={Boolean(rapido?.id)} onChange={e=>setRapidoNome(e.target.value)}/></label>{consultaEan && <p role="status">{consultaEan==='buscando' ? 'Consultando código de barras… Você já pode digitar o nome.' : consultaEan==='encontrado' ? <>Sugestão de nome: <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Confira a embalagem antes de salvar.</> : 'Nome não disponível na consulta. Digite para continuar.'}</p>}<label>Custo (opcional)<input type="number" min="0" step=".01" value={rapidoCusto} onChange={e=>setRapidoCusto(e.target.value)}/></label><label>Venda na Matriz (obrigatório)<input type="number" required min=".01" step=".01" value={rapidoVenda} onChange={e=>setRapidoVenda(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Salvar e adicionar à venda</button></form></Dialog>

@@ -173,7 +173,10 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     await request(`/caixas/${opened.id}/movimentar`,1,'POST',{tipo:'SANGRIA',valor:10,motivo:'Teste PostgreSQL',operador:'Operador PG'});
     const rejeitada=await request('/vendas',1,'POST',{operador:'Operador PG',itens:[{produtoId:vinculo.id,quantidade:1}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_LARANJA',valor:10}]},400);
     assert.match(rejeitada.erro,/laranja desabilitado/i);
-    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:manual.id,quantidade:1,ajustePreco:{tipo:'MATRIZ',precoAnterior:12,novoPreco:13,motivo:'Preço etiqueta PG'}}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_AMARELA',valor:11}]},201);
+    const ajustada=await request('/vendas/pdv/ajustar-preco',1,'POST',{produtoId:manual.id,precoAnterior:12,novoPreco:13,motivo:'Preço etiqueta PG',operador:'Operador PG'});
+    assert.equal(ajustada.produto.precoVenda,13);assert.ok(ajustada.ajustePrecoId);
+    assert.equal((await request('/caixas/'+opened.id,1)).ajustesPrecoHistorico[0].novoPreco,13);
+    const vendaNota=await request('/vendas',1,'POST',{operador:'Operador PG',observacao:'Produto procurado no teste',itens:[{produtoId:manual.id,quantidade:1,ajustePrecoId:ajustada.ajustePrecoId}],pagamentos:[{forma:'DINHEIRO',valor:2},{forma:'CREDITO_AMARELA',valor:11}]},201);
     assert.ok(vendaNota.criadoEm);assert.equal(vendaNota.operador,'Operador PG');assert.equal(vendaNota.modoTeste,opened.modoTeste);assert.equal(vendaNota.valorTotal,13);
     assert.equal((await request('/vendas/pdv/produto/'+manual.ean,1)).produto.precoVenda,13);
     const ajuste=(await request('/vendas-gestao/'+vendaNota.vendaId,1)).ajustesPreco[0];assert.equal(ajuste.novoPreco,13);assert.equal(ajuste.precoAnterior,12);assert.equal(ajuste.operador,'Operador PG');
