@@ -286,12 +286,14 @@ export async function detalheSessaoCaixa(usuario: UsuarioAcesso, id: number) {
   const operadoresHistorico = await all<any>("SELECT descricao AS operador,usuario_sessao_id AS usuarioId,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='OPERADOR_CAIXA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
   const conferencias = await all<any>("SELECT descricao, usuario_sessao_id AS usuarioId, criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFERENCIA_PROGRAMADA' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id", [sessao.id]);
   const ajustesPreco = await all<any>("SELECT id,descricao,usuario_sessao_id AS usuarioId,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='AJUSTE_PRECO_MATRIZ' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id",[sessao.id]);
+  const limitesIniciais = await all<any>("SELECT id,descricao,usuario_sessao_id AS usuarioId,criado_em AS data FROM auditoria_operacoes WHERE modulo='PDV' AND acao='LIMITE_INICIAL_CLIENTE' AND entidade='caixas_sessoes' AND entidade_id=? ORDER BY id",[sessao.id]);
   const vendas = await all<any>(`SELECT v.id,v.status,v.valor_total AS total,v.criado_em AS data,v.observacao,
     (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria,
     (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='AUTORIZACAO_EXCESSO_CREDITO' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS autorizacaoCreditoJson
     FROM vendas v WHERE v.caixa_sessao_id=? ORDER BY v.criado_em,v.id`, [id]);
   return { sessao: await comResumo(sessao), resumo, operadoresHistorico, conferencias: conferencias.map(r=>({...JSON.parse(r.descricao),usuarioId:r.usuarioId,data:r.data})),
     ajustesPrecoHistorico: ajustesPreco.map(({id,descricao,usuarioId,data})=>({...JSON.parse(descricao),id,usuarioId,data})),
+    limitesIniciaisHistorico: limitesIniciais.map(({id,descricao,usuarioId,data})=>({...JSON.parse(descricao),id,usuarioId,data})),
     vendasHistorico: vendas.map(({operadorAuditoria,autorizacaoCreditoJson,...v})=>({...v,operador:operadorVendaAuditada(operadorAuditoria),autorizacaoCredito:autorizacaoCreditoJson ? JSON.parse(autorizacaoCreditoJson) : null})) };
 }
 function moedaValida(valor: unknown, nome: string) {

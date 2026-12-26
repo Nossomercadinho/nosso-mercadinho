@@ -256,7 +256,7 @@ async function obterOuCadastrarClientePrazo(cliente: ClientePrazoEntrada, lojaId
   return novo.lastID;
 }
 
-// O caixa cadastra apenas os dados pessoais; a liberação de crédito é administrativa.
+// Marcos e Ana Flávia podem definir o limite inicial ao cadastrar, sem alterar clientes existentes.
 export async function cadastrarClientePrazoPdv(lojaId:number,localId:number,dados:any,usuarioId:number,executorId:number,caixaSessaoId:number,operador:string) {
   await garantirEstruturaAPrazo();
   await garantirVinculosCadastros();
@@ -270,11 +270,15 @@ export async function cadastrarClientePrazoPdv(lojaId:number,localId:number,dado
     if (!podeCadastrarClientePdv(operador)) throw new Error('Somente Marcos e Ana Flavia podem cadastrar clientes a prazo no PDV.');
     const existente = cpf ? await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]) : undefined;
     if (existente) throw new Error('CPF já cadastrado. Pesquise o cliente ou solicite ajuda à administração.');
-    // Não aceite limite informado pelo PDV nem reative/altere clientes existentes.
-    const novo = await run('INSERT INTO clientes(nome,cpf,telefone,limite_credito,ativo) VALUES (?,?,?,0,1)',[nome,cpf,telefone]);
+    const informado = dados.limiteCredito ?? 0;
+    const limite = typeof informado === 'number' ? informado : (typeof informado === 'string' && /^\d+(?:[.,]\d{1,2})?$/.test(informado.trim()) ? Number(informado.replace(',','.')) : NaN);
+    if (!Number.isFinite(limite) || limite < 0 || limite > 999999999.99 || Math.abs(limite*100 - Math.round(limite*100)) > 0.0001) throw new Error('Informe um limite de crédito válido, maior ou igual a zero, com até duas casas decimais.');
+    const limiteCredito = arredondar(limite);
+    const novo = await run('INSERT INTO clientes(nome,cpf,telefone,limite_credito,ativo) VALUES (?,?,?,?,1)',[nome,cpf,telefone,limiteCredito]);
     await vincularCadastroNaLoja('cliente',novo.lastID,lojaId);
-    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_CLIENTE_PRAZO','clientes',?,?)",[executorId,usuarioId,novo.lastID,JSON.stringify({lojaId,caixaSessaoId,operador})]);
-    return {id:novo.lastID,nome,cpf,telefone,limiteCredito:0,saldoDevedor:0,limiteDisponivel:0};
+    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_CLIENTE_PRAZO','clientes',?,?)",[executorId,usuarioId,novo.lastID,JSON.stringify({lojaId,caixaSessaoId,operador,limiteCredito})]);
+    if (limiteCredito>0) await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','LIMITE_INICIAL_CLIENTE','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({clienteId:novo.lastID,cliente:nome,limiteCredito,operador,lojaId})]);
+    return {id:novo.lastID,nome,cpf,telefone,limiteCredito,saldoDevedor:0,saldoDevedorGlobal:0,limiteDisponivel:limiteCredito};
   });
 }
 

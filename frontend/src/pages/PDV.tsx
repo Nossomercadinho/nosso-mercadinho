@@ -187,7 +187,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [hortiSalvando,setHortiSalvando] = useState(false);
   const [hortiErro,setHortiErro] = useState('');
   const inputHorti = useRef<HTMLInputElement>(null);
-  const [cadastroCliente, setCadastroCliente] = useState({nome:'',cpf:'',telefone:''});
+  const [cadastroCliente, setCadastroCliente] = useState({nome:'',cpf:'',telefone:'',limiteCredito:''});
   const [salvandoCliente, setSalvandoCliente] = useState(false);
   const [erroCliente, setErroCliente] = useState('');
   const buscaClienteVersao = useRef(0);
@@ -569,7 +569,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   }
   function abrirCadastroCliente() {
     if (!sessao?.matriz || !podeCadastrarCliente(sessao.operador) || sessao.conferenciaPendente || finalizando) return;
-    setCadastroCliente({nome:'',cpf:'',telefone:''});
+    setCadastroCliente({nome:'',cpf:'',telefone:'',limiteCredito:''});
     setErroCliente('');
     setCadastroClienteAberto(true);
   }
@@ -577,11 +577,13 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   async function salvarClientePrazo(event: FormEvent) {
     event.preventDefault();
     if (!sessao?.matriz || !podeCadastrarCliente(sessao.operador) || sessao.conferenciaPendente || salvandoCliente || finalizando) return;
+    const limiteCredito=cadastroCliente.limiteCredito.trim()==='' ? 0 : Number(cadastroCliente.limiteCredito);
+    if (!Number.isFinite(limiteCredito) || limiteCredito<0 || limiteCredito>999999999.99 || Math.abs(limiteCredito*100-Math.round(limiteCredito*100))>0.0001) {setErroCliente('Informe um limite válido, maior ou igual a zero.');return;}
     setSalvandoCliente(true);
     setErroCliente('');
     try {
       const resposta = await fetchAutenticado(`${API}/vendas/pdv/clientes-prazo`,{
-        method:'POST', body:JSON.stringify({...cadastroCliente,operador:sessao.operador,lojaId,localId:sessao.localId})
+        method:'POST', body:JSON.stringify({...cadastroCliente,limiteCredito,operador:sessao.operador,lojaId,localId:sessao.localId})
       });
       const dados = await resposta.json();
       if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível cadastrar o cliente.');
@@ -1384,7 +1386,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           <label>Nome (obrigatório)<input autoFocus required maxLength={150} minLength={2} disabled={salvandoCliente} value={cadastroCliente.nome} onChange={e=>setCadastroCliente({...cadastroCliente,nome:e.target.value})}/></label>
           <label>CPF (opcional)<input inputMode="numeric" maxLength={14} disabled={salvandoCliente} placeholder="000.000.000-00" value={cadastroCliente.cpf} onChange={e=>setCadastroCliente({...cadastroCliente,cpf:e.target.value})}/></label>
           <label>Telefone (opcional)<input type="tel" maxLength={16} disabled={salvandoCliente} placeholder="(43) 99999-9999" value={cadastroCliente.telefone} onChange={e=>setCadastroCliente({...cadastroCliente,telefone:e.target.value})}/></label>
-          <p className="pos-adjust-warning">O cadastro será salvo na Matriz. O limite inicial é zero. Uma venda acima dele exigirá autorização de Marcos ou Ana Flávia.</p>
+          <label>Limite de crédito inicial (R$)<input type="number" min="0" max="999999999.99" step=".01" inputMode="decimal" placeholder="0,00" disabled={salvandoCliente} value={cadastroCliente.limiteCredito} onChange={e=>setCadastroCliente({...cadastroCliente,limiteCredito:e.target.value})}/></label>
+          <p className="pos-adjust-warning">O limite informado será liberado imediatamente para compras a prazo. Se deixar em branco, o limite será R$ 0,00.</p>
           {erroCliente && <p role="alert" className="pos-alert">{erroCliente}</p>}
           <button type="submit" className="primary-button" disabled={salvandoCliente}>{salvandoCliente ? "Salvando…" : "Salvar cliente"}</button>
         </form>

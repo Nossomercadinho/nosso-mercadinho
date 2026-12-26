@@ -159,6 +159,12 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
       assert.equal((await request(`/caixas/${opened.id}`,1)).conferencias[0].operador,'05 - ANA FLAVIA');
       assert.equal((await db.query('SELECT saldo_inicial FROM caixas_sessoes WHERE id=$1',[opened.id])).rows[0].saldo_inicial,50);
     }
+    const liberado=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Cliente PG com limite',operador:'05 - ANA FLAVIA',limiteCredito:175.35},201)).cliente;
+    assert.equal(liberado.limiteCredito,175.35);assert.equal(liberado.limiteDisponivel,175.35);
+    assert.equal((await db.query('SELECT limite_credito FROM clientes WHERE id=$1',[liberado.id])).rows[0].limite_credito,175.35);
+    assert.equal((await db.query('SELECT id FROM contas_receber WHERE cliente_id=$1',[liberado.id])).rowCount,0);
+    const registroLimite=(await request('/caixas/'+opened.id,1)).limitesIniciaisHistorico.find(c=>c.clienteId===liberado.id);
+    assert.equal(registroLimite.operador,'05 - ANA FLAVIA');assert.equal(registroLimite.limiteCredito,175.35);
     const noContact=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Cliente PG sem contato',operador:'05 - ANA FLAVIA'},201)).cliente;
     const noContact2=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Cliente PG sem contato',operador:'05 - ANA FLAVIA'},201)).cliente;
     assert.notEqual(noContact.id,noContact2.id);assert.equal(noContact.cpf,null);assert.equal(noContact.telefone,null);
@@ -168,7 +174,7 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal(vh.valorTotal,5.7);assert.equal((await db.query('SELECT id FROM estoque_saldos WHERE produto_id=$1',[horti.id])).rowCount,0);
     await request('/vendas-gestao/'+vh.vendaId+'/cancelar',1,'POST',{motivo:'Cancelar hortifruti PG'});
     assert.equal((await db.query('SELECT id FROM estoque_saldos WHERE produto_id=$1',[horti.id])).rowCount,0);
-    const cadastro={nome:'Cliente PDV PG' ,cpf:'98765432100',telefone:'43988887777',operador:'05 - ANA FLAVIA',limiteCredito:1000};
+    const cadastro={nome:'Cliente PDV PG' ,cpf:'98765432100',telefone:'43988887777',operador:'05 - ANA FLAVIA'};
     const clientePdv=(await request('/vendas/pdv/clientes-prazo',1,'POST',cadastro,201)).cliente;
     assert.equal(clientePdv.limiteCredito,0);
     assert.equal((await db.query('SELECT limite_credito FROM clientes WHERE id=$1',[clientePdv.id])).rows[0].limite_credito,0);

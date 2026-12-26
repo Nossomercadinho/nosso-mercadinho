@@ -11,6 +11,7 @@ type Sessao = { modoTeste?: boolean; id: number; lojaId: number; lojaNome: strin
 type Resumo = { quantidadeVendas: number; totalVendas: number; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[]; movimentos?: {tipo:string;valor:number;motivo:string;operador:string;data:string;usuarioId:number}[]; conferidos?: Record<string,number> };
 type ConferenciaEvento = {dia:string;horario:string;operador:string;usuarioId:number;data:string};
 type AjustePrecoEvento = {id:number;produto:string;precoAnterior:number;novoPreco:number;motivo?:string;operador:string;data:string};
+type LimiteInicialEvento = {id:number;clienteId:number;cliente:string;limiteCredito:number;operador:string;data:string};
 type VendaEvento = {id:number;status:string;total:number;data:string;observacao?:string|null;operador?:string|null;autorizacaoCredito?:{operador:string;limiteCredito:number;saldoDevedor:number;valorVenda:number;excesso:number}|null};
 type OperadorEvento = {operador:string;usuarioId:number;data:string};
 type Loja = { id: number; nome: string };
@@ -44,7 +45,7 @@ export default function HistoricoCaixas() {
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const [detalheId, setDetalheId] = useState<number | null>(null);
-  const [detalhe, setDetalhe] = useState<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[]; conferencias?: ConferenciaEvento[]; vendasHistorico?: VendaEvento[]; ajustesPrecoHistorico?: AjustePrecoEvento[] } | null>(null);
+  const [detalhe, setDetalhe] = useState<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[]; conferencias?: ConferenciaEvento[]; vendasHistorico?: VendaEvento[]; ajustesPrecoHistorico?: AjustePrecoEvento[]; limitesIniciaisHistorico?: LimiteInicialEvento[] } | null>(null);
   const [erroDetalhe, setErroDetalhe] = useState('');
   const [atualizacao, setAtualizacao] = useState(0);
 
@@ -70,7 +71,7 @@ export default function HistoricoCaixas() {
     setDetalhe(null); setErroDetalhe('');
     if (detalheId === null) return;
     const controller = new AbortController();
-    buscar<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[]; conferencias?: ConferenciaEvento[]; vendasHistorico?: VendaEvento[]; ajustesPrecoHistorico?: AjustePrecoEvento[] }>(`/${detalheId}`, controller.signal).then(setDetalhe).catch((error) => { if (!controller.signal.aborted) setErroDetalhe(error instanceof Error ? error.message : 'Falha ao carregar detalhes.'); });
+    buscar<{ sessao: Sessao; resumo: Resumo; operadoresHistorico?: OperadorEvento[]; conferencias?: ConferenciaEvento[]; vendasHistorico?: VendaEvento[]; ajustesPrecoHistorico?: AjustePrecoEvento[]; limitesIniciaisHistorico?: LimiteInicialEvento[] }>(`/${detalheId}`, controller.signal).then(setDetalhe).catch((error) => { if (!controller.signal.aborted) setErroDetalhe(error instanceof Error ? error.message : 'Falha ao carregar detalhes.'); });
     return () => controller.abort();
   }, [detalheId]);
 
@@ -111,6 +112,7 @@ export default function HistoricoCaixas() {
         <div className="cash-detail-reconciliation"><h3>Conferência em dinheiro</h3><dl><div><dt>Fundo inicial</dt><dd>{moeda(detalhe.sessao.saldoInicial)}</dd></div><div><dt>Vendas em dinheiro</dt><dd>{moeda(detalhe.resumo.dinheiro)}</dd></div><div><dt>Esperado no caixa</dt><dd>{moeda(detalhe.resumo.valorEsperado)}</dd></div><div><dt>Valor contado</dt><dd>{moeda(detalhe.sessao.valorContado)}</dd></div>{detalhe.sessao.status === 'FECHADO' && <div className="cash-detail-difference"><dt>Diferença</dt><dd className={Math.abs(detalhe.sessao.diferenca || 0) < 0.005 ? 'is-balanced' : 'is-different'}>{moeda(detalhe.sessao.diferenca)}</dd></div>}</dl><p>O valor esperado soma o fundo inicial e vendas em dinheiro, acrescido de suprimentos e deduzido de sangrias/despesas. Trocas não alteram saldo.</p></div>
         {!!detalhe.operadoresHistorico?.length && <div className="cash-detail-reconciliation"><h3>Operadores do expediente</h3>{detalhe.operadoresHistorico.map((o,i)=><p key={i}>{o.operador} · {dataHora(o.data)} · Login #{o.usuarioId}</p>)}</div>}
         {!!detalhe.conferencias?.length && <div className="cash-detail-reconciliation"><h3>Confirmações programadas de operador</h3>{detalhe.conferencias.map((c,i)=><div key={i}><strong>{c.horario} · {c.operador}</strong><small>{dataHora(c.data)} · Login #{c.usuarioId}</small></div>)}</div>}
+        {!!detalhe.limitesIniciaisHistorico?.length && <div className="cash-detail-reconciliation"><h3>Limites de crédito liberados no cadastro</h3>{detalhe.limitesIniciaisHistorico.map(a=><div key={a.id} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>{a.cliente} · {moeda(a.limiteCredito)}</strong><p>{a.operador} · {dataHora(a.data)}</p></div>)}</div>}
         {!!detalhe.ajustesPrecoHistorico?.length && <div className="cash-detail-reconciliation"><h3>Alterações de preço da Matriz</h3>{detalhe.ajustesPrecoHistorico.map(a=><div key={a.id} style={{padding:"8px 0",borderBottom:"1px solid #ddd",overflowWrap:"anywhere"}}><strong>{a.produto} · {moeda(a.precoAnterior)} → {moeda(a.novoPreco)}</strong><p>{a.operador} · {dataHora(a.data)}</p>{a.motivo && <p>Motivo: {a.motivo}</p>}</div>)}</div>}
         {!!detalhe.vendasHistorico?.length && <div className="cash-detail-reconciliation"><h3>Vendas por data e hora</h3>{detalhe.vendasHistorico.map(v=><div key={v.id} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>Venda #{v.id} · {moeda(v.total)} · {v.status}</strong><p>{dataHora(v.data)} · {v.operador || "Operador não registrado"}</p>{v.autorizacaoCredito && <p><strong>Crédito excedido autorizado por {v.autorizacaoCredito.operador}</strong> · Limite: {moeda(v.autorizacaoCredito.limiteCredito)} · Em aberto: {moeda(v.autorizacaoCredito.saldoDevedor)} · Valor autorizado acima do disponível: {moeda(v.autorizacaoCredito.excesso)}</p>}{v.observacao&&<p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v.observacao}</p>}</div>)}</div>}
         {!!detalhe.resumo.movimentos?.length && <div className="cash-detail-reconciliation"><h3>Movimentações</h3>{detalhe.resumo.movimentos.map((m,i)=><div key={i} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>{m.tipo} · {moeda(m.valor)}</strong><p>{m.motivo} · {m.operador} · {dataHora(m.data)}</p></div>)}</div>}
