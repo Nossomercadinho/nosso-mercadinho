@@ -6,7 +6,7 @@ import {
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida, UsuarioAcesso } from '../services/acessos.service';
 import { FORMAS_PDV, operadorVendaAuditada, vendaTesteSql } from '../domain/pdv-operacao';
 import { garantirEstruturaCaixas, transacaoCaixa } from '../services/caixas.service';
-import { normalizarFormaPagamento } from '../services/vendas.service';
+import { normalizarFormaPagamento, ajustesPrecoDaVenda } from '../services/vendas.service';
 
 const router = Router();
 
@@ -469,7 +469,7 @@ router.get(
       venda.operador = operadorVendaAuditada(venda.operadorAuditoria);
       venda.modoTeste = Boolean(Number(venda.modoTeste));
       delete venda.operadorAuditoria;
-      res.json({ sucesso: true, venda, itens, pagamentos, correcoes });
+      res.json({ sucesso: true, venda, itens, pagamentos, correcoes, ajustesPreco: await ajustesPrecoDaVenda(id) });
     } catch (error: any) {
       res.status(500).json({
         sucesso: false,

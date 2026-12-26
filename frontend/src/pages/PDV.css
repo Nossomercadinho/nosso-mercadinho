@@ -1288,3 +1288,21 @@
 @media (max-width: 480px) {
   .pos .pos-register-no-code { width: 100%; }
 }
+
+
+/* O ajuste fica junto ao produto, sem abrir outra página nem alargar o carrinho. */
+.pos .pos-adjust-price {
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-top: 5px; min-height: 29px; padding: 4px 9px;
+  border: 1px solid #1d4ed8; border-radius: 6px;
+  background: #eaf2ff; color: #123e86; font-size: 14px; font-weight: 750;
+}
+.pos .pos-adjust-price:hover:not(:disabled) { background: #dbeafe; }
+.pos .pos-adjust-price.adjusted { color: #14532d; border-color: #15803d; background: #dcfce7; }
+.pos .pos-adjust-price:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.pos-adjust-form { font-size: 16px; }
+.pos-adjust-form input[type=number] { font-size: 23px; font-weight: 750; }
+.pos-adjust-form .pos-adjust-scope { margin: 0; padding: 10px; border: 1px solid #7890a8; border-radius: 8px; display: grid; gap: 7px; }
+.pos-adjust-form .pos-adjust-scope label { display: flex; flex-direction: row; align-items: center; gap: 9px; min-height: 36px; margin: 0; font-size: 16px; color: #172b43; }
+.pos-adjust-form .pos-adjust-scope input { width: 21px; height: 21px; min-height: 21px; padding: 0; margin: 0; flex: 0 0 21px; accent-color: #1d4ed8; }
+.pos-adjust-form .pos-adjust-warning { padding: 8px; border-radius: 6px; background: #fff2cc; color: #78350f; font-weight: 650; }

@@ -363,4 +363,45 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     }
   });
 
+  await t.test('PDV ajusta preço por venda ou Matriz, audita alterações e não muda filiais', async()=>{
+    const aberta=(await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Um'},201)).sessao;
+    const basePreco=await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId]);
+    const global=await get('SELECT preco_venda,preco_custo FROM produtos WHERE id=?',[productId]);
+    const filial=await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=?',[productId,store2]);
+    const saldo=await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]);
+    const anterior=Number(basePreco.preco_venda);
+    const payload=(tipo,novoPreco,motivo='Preço da etiqueta',precoAnterior=anterior,quantidade=2)=>({operador:'Operador Um',itens:[{produtoId:productId,quantidade,ajustePreco:{tipo,novoPreco,precoAnterior,motivo}}],pagamentos:[{forma:'PIX',valor:novoPreco*quantidade}]});
+    for(const invalid of [payload('VENDA',0),payload('VENDA',-2),payload('VENDA',8.123),payload('VENDA',8,''),payload('VENDA',8,'Preço',anterior+1),payload('FILIAL',8)]) await request('/api/vendas',cashier.token,'POST',invalid,400);
+    const execTemp=await request('/api/vendas',cashier.token,'POST',payload('VENDA',8),201);
+    assert.equal(execTemp.valorTotal,16);
+    assert.deepEqual(await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId]),basePreco);
+    const det=await request('/api/vendas-gestao/'+execTemp.vendaId,admin);
+    assert.equal(det.itens[0].precoUnitario,8);
+    assert.equal(det.ajustesPreco.length,1);
+    assert.equal(det.ajustesPreco[0].precoAnterior,anterior);
+    assert.equal(det.ajustesPreco[0].novoPreco,8);
+    assert.equal(det.ajustesPreco[0].operador,'Operador Um');
+    assert.equal(det.ajustesPreco[0].motivo,'Preço da etiqueta');
+    assert.equal(det.ajustesPreco[0].tipo,'VENDA');
+    assert.equal((await request('/api/vendas/'+execTemp.vendaId,cashier.token)).venda.ajustesPreco.length,1);
+    await request('/api/vendas-gestao/'+execTemp.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar teste'});
+    const errado=payload('MATRIZ',11);errado.pagamentos[0].valor=10;
+    await request('/api/vendas',cashier.token,'POST',errado,400);
+    assert.deepEqual(await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId]),basePreco);
+    const execPerm=await request('/api/vendas',cashier.token,'POST',payload('MATRIZ',11),201);
+    assert.equal(execPerm.valorTotal,22);
+    assert.equal((await request('/api/vendas-gestao/'+execPerm.vendaId,admin)).ajustesPreco[0].tipo,'MATRIZ');
+    assert.equal((await request('/api/vendas/pdv/produto/7890000000001',cashier.token)).produto.precoVenda,11);
+    assert.equal((await get('SELECT preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId])).preco_custo,basePreco.preco_custo);
+    assert.deepEqual(await get('SELECT preco_venda,preco_custo FROM produtos WHERE id=?',[productId]),global);
+    assert.deepEqual(await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=?',[productId,store2]),filial);
+    const normal=await request('/api/vendas',cashier.token,'POST',sale(1,'PIX',11),201);
+    assert.equal(normal.valorTotal,11);
+    await request('/api/vendas-gestao/'+execPerm.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar teste'});
+    await request('/api/vendas-gestao/'+normal.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar teste'});
+    assert.deepEqual(await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]),saldo);
+    assert.equal((await get('SELECT preco_venda FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId])).preco_venda,11);
+    await request('/api/caixas/'+aberta.id+'/fechar',cashier.token,'POST',{operador:'Operador Um',valorContado:0});
+  });
+
 });
