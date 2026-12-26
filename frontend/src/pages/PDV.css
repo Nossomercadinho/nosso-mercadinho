@@ -1431,3 +1431,26 @@
 .pos-client-history-item {border-top:1px solid #e2e8f0;padding:6px 0}
 .pos-client-history-item b,.pos-client-history-heading b {white-space:nowrap}
 .pos-client-history-entry small {font-size:13px;color:#42566b}
+
+/* Leitura mais confortável no balcão, sem voltar à rolagem do carrinho. */
+@media (min-width:901px) {
+  .pos .pos-body .pos-cart-items.pos-cart-compact { --pos-cart-row-height:46px; }
+  .pos .pos-body .pos-cart-compact .pos-cart-item { padding:3px 7px; gap:7px; grid-template-columns:20px minmax(0,1fr) 94px minmax(96px,auto) 25px; }
+  .pos .pos-cart-compact .pos-item-text > strong { font-size:19px; font-weight:800; line-height:1.12; }
+  .pos .pos-cart-compact .pos-item-text > small { font-size:13px; line-height:1.1; }
+  .pos .pos-cart-compact .pos-item-number {font-size:13px;font-weight:700}
+  .pos .pos-cart-compact .pos-item-text > .pos-adjust-price { font-size:14px; min-height:32px; padding:3px 6px; }
+  .pos .pos-cart-compact .pos-quantity { height:35px; }
+  .pos .pos-cart-compact .pos-quantity button { width:29px;height:32px;font-size:19px; }
+  .pos .pos-cart-compact .pos-quantity span { font-size:16px;font-weight:800; }
+  .pos .pos-cart-compact .pos-line-total { font-size:21px;font-weight:800; }
+  .pos .pos-cart-compact .pos-cart-item:nth-child(even) {background:#f8fafc}
+}
+@media (min-width:901px) and (max-height:760px) {
+  .pos .pos-body .pos-cart-items.pos-cart-compact { --pos-cart-row-height:42px; }
+  .pos .pos-body .pos-cart-compact .pos-cart-item { padding-block:2px; grid-template-columns:18px minmax(0,1fr) 84px minmax(85px,auto) 24px; }
+  .pos .pos-cart-compact .pos-item-text > strong { font-size:18px; }
+  .pos .pos-cart-compact .pos-item-text > small { font-size:12px; }
+  .pos .pos-cart-compact .pos-line-total {font-size:20px}
+}
+.pos .pos-scanner-field:focus-within {border-color:#166534;box-shadow:0 0 0 3px #bbf7d0}

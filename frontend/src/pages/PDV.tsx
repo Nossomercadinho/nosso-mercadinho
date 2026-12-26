@@ -226,6 +226,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [resultadosBusca, setResultadosBusca] = useState<ProdutoPdv[]>([]);
   const [pesquisandoNome, setPesquisandoNome] = useState(false);
   const inputEan = useRef<HTMLInputElement | null>(null);
+  const pausaLeitorAtalho=useRef(false);
   const scanner = useRef<HTMLFormElement>(null);
   const [mobile, setMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth <= 900 : false,
@@ -252,7 +253,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   useEffect(()=>{
     if(!compactarCarrinho || !listaCarrinho)return;
     const medir=()=>{
-      const alturaLinha=Number.parseFloat(getComputedStyle(listaCarrinho).getPropertyValue('--pos-cart-row-height'))||36;
+      const alturaLinha=Number.parseFloat(getComputedStyle(listaCarrinho).getPropertyValue('--pos-cart-row-height'))||44;
       if(listaCarrinho.clientHeight>0) setCapacidadeCarrinho(Math.max(1,Math.floor(listaCarrinho.clientHeight/alturaLinha)));
     };
     medir();
@@ -321,9 +322,11 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       const input = inputEan.current;
       return input && !input.disabled && !document.querySelector('dialog[open]') ? input : null;
     };
-    const focarLeitor = () => {
+    const focarLeitor = (forcar=false) => {
       const input = campoDisponivel();
-      if (!input || (document.activeElement !== input && editavel(document.activeElement))) return;
+      if (!input || !document.hasFocus()) return;
+      const ativo=document.activeElement;
+      if (!forcar && ativo!==input && (editavel(ativo) || (pausaLeitorAtalho.current && paymentFieldset.current?.contains(ativo)))) return;
       if (document.activeElement !== input) {
         input.focus({preventScroll:true});
         input.select();
@@ -331,14 +334,16 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       setLeitorEmFoco(document.activeElement === input && document.hasFocus());
     };
     let timer: number | undefined;
-    const agendarFoco = () => {
+    const agendarFoco = (forcar=false) => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(focarLeitor, 0);
+      timer = window.setTimeout(()=>focarLeitor(forcar), 0);
     };
     const clique = (event: MouseEvent) => {
       const alvo = event.target;
-      if (!(alvo instanceof Element) || !alvo.closest('.pos') || alvo.closest('dialog, input, textarea, select, label, [contenteditable]')) return;
-      agendarFoco();
+      if (!(alvo instanceof Element) || !alvo.closest('.pos') || alvo.closest('dialog')) return;
+      pausaLeitorAtalho.current=false;
+      if (alvo.closest('input, textarea, select, label, [contenteditable]')) return;
+      agendarFoco(true);
     };
     const leituraForaDoCampo = (event: KeyboardEvent) => {
       const input = campoDisponivel();
@@ -348,6 +353,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       // encaminha-o ao EAN imediatamente, sem perder esse dígito.
       event.preventDefault();
       event.stopPropagation();
+      pausaLeitorAtalho.current=false;
       input.focus({preventScroll:true});
       receberPrimeiroDigito(event.key);
     };
@@ -357,18 +363,23 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       agendarFoco();
     };
     const perderFocoDaJanela = () => setLeitorEmFoco(false);
+    const voltarFocoDaJanela=()=>{pausaLeitorAtalho.current=false;agendarFoco();};
+    // Enquanto a frente de caixa estiver disponível, retoma o leitor mesmo
+    // quando o foco é perdido por atualização assíncrona ou remoção de um botão.
+    const vigia=window.setInterval(()=>focarLeitor(),200);
     agendarFoco();
     document.addEventListener('click', clique);
     document.addEventListener('focusout',voltarAposEdicao);
     document.addEventListener('keydown', leituraForaDoCampo, true);
-    window.addEventListener('focus', agendarFoco);
+    window.addEventListener('focus', voltarFocoDaJanela);
     window.addEventListener('blur', perderFocoDaJanela);
     return () => {
       window.clearTimeout(timer);
+      window.clearInterval(vigia);
       document.removeEventListener('click', clique);
       document.removeEventListener('focusout',voltarAposEdicao);
       document.removeEventListener('keydown', leituraForaDoCampo, true);
-      window.removeEventListener('focus', agendarFoco);
+      window.removeEventListener('focus', voltarFocoDaJanela);
       window.removeEventListener('blur', perderFocoDaJanela);
     };
   }, [leitorDisponivel, mobile, localId]);
@@ -604,6 +615,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     setClienteBusca(cliente.nome);
     setClientesPrazo([]);
     setErro("");
+    // O cliente foi selecionado: não é mais necessário permanecer na busca de nomes.
+    window.setTimeout(()=>{if(!document.querySelector('dialog[open]'))inputEan.current?.focus({preventScroll:true});},0);
   }
 
   async function abrirHistoricoCliente(cliente:ClientePrazoPdv){
@@ -947,14 +960,15 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       if (document.querySelector('dialog[open]')) return;
       if (event.key === "F2") {
         event.preventDefault();
-        inputEan.current?.focus();
+        pausaLeitorAtalho.current=false;
+        inputEan.current?.focus({preventScroll:true});
         inputEan.current?.select();
       }
       if (event.key === "F4" || event.key === "F12") {
         event.preventDefault();
         if (itens.length) {
           setCheckoutOpen(true);
-          if (!mobile) paymentFieldset.current?.querySelector<HTMLButtonElement>('button')?.focus();
+          if (!mobile) {pausaLeitorAtalho.current=true;paymentFieldset.current?.querySelector<HTMLButtonElement>('button')?.focus();}
         }
       }
     };
@@ -1271,7 +1285,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               <input
                 id="pos-search"
                 ref={inputEan}
-                onFocus={() => setLeitorEmFoco(true)}
+                onFocus={() => {pausaLeitorAtalho.current=false;setLeitorEmFoco(true);}}
                 onBlur={() => setLeitorEmFoco(false)}
                 value={ean}
                 onChange={(event) => alterarPesquisa(event.target.value)}

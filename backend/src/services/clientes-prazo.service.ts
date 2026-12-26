@@ -521,7 +521,7 @@ export async function registrarRecebimentoClientePdv(clienteId:number, usuarioId
     const contas=await all<any>(`SELECT cr.id,cr.saldo FROM contas_receber cr LEFT JOIN vendas v ON v.id=cr.venda_id
       WHERE cr.cliente_id=? AND COALESCE(cr.loja_id,v.loja_id)=? AND cr.saldo>0 AND cr.status<>'PAGO'
         AND (cr.venda_id IS NULL OR v.status='CONCLUIDA')
-      ORDER BY cr.criado_em,cr.id`,[clienteId,lojaId]);
+      ORDER BY CASE WHEN cr.venda_id IS NULL THEN 0 ELSE 1 END,COALESCE(v.criado_em,cr.criado_em),cr.id`,[clienteId,lojaId]);
     const saldo=contas.reduce((s,c)=>s+centavosPdv(numero(c.saldo)),0);
     if (dados.saldoEsperado!==undefined && centavosPdv(numero(dados.saldoEsperado))!==saldo) throw new Error('O saldo mudou desde a consulta. Feche e pesquise o cliente novamente.');
     if (centavos>saldo) throw new Error('Valor maior que o saldo em aberto de '+(saldo/100).toFixed(2).replace('.',',')+'.');
