@@ -58,7 +58,7 @@ export function instalarFocoLeitor({
     if (!input || ativo === input || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
     if (editavel(ativo)) {
       // Esc encerra a edição; Enter conclui a digitação de valores.
-      if (event.key === 'Escape' || (event.key === 'Enter' && ativo instanceof HTMLInputElement && ativo.type === 'number')) {
+      if (event.key === 'Escape' || (event.key === 'Enter' && ativo instanceof HTMLInputElement && (ativo.type === 'number' || ativo.getAttribute?.('data-valor-monetario') === 'true'))) {
         event.preventDefault();
         pausaLeitorAtalho.current = false;
         focarLeitor(true);

@@ -1457,3 +1457,20 @@
 
 /* O cursor de digitação tem contraste alto mesmo com o monitor do caixa. */
 .pos .pos-scanner-field input { caret-color: #075e32; }
+.pos .pos-queue-status { flex:none; color:#14532d; background:#dcfce7; padding:4px 8px; border-radius:5px; font-size:13px; font-weight:700; }
+.pos .pos-queue-failure { flex:none; display:flex; flex-wrap:wrap; gap:6px; align-items:center; color:#991b1b; background:#fee2e2; border:1px solid #f87171; padding:7px; border-radius:6px; font-size:13px; }
+.pos .pos-queue-failure>div { flex:1; min-width:130px; overflow-wrap:anywhere; }
+.pos .pos-queue-failure small { display:block; }
+.pos .pos-queue-failure button { padding:6px 9px; border:1px solid #b91c1c; color:#991b1b; background:white; border-radius:5px; font-weight:700; }
+
+.pos .pos-sale-actions {display:flex; gap:6px; align-items:center; justify-content:flex-end; flex-wrap:wrap;}
+.pos .pos-sale-actions .pos-history-button {padding:7px 9px;font-size:14px;}
+.pos .pos-wait-button {border:2px solid #92400e;border-radius:8px;padding:7px 10px;background:#fff7ed;color:#78350f;font-size:14px;font-weight:800;white-space:nowrap;cursor:pointer;}
+.pos .pos-wait-button.waiting {background:#fbbf24;color:#422006;border-color:#b45309;}
+.pos .pos-wait-button:disabled {opacity:.45;cursor:not-allowed;}
+.pos-wait-summary {display:grid;gap:4px;border-radius:8px;background:#fffbeb;padding:12px;color:#78350f;}
+.pos-wait-summary strong {font-size:30px;line-height:1.15;}
+.pos-wait-items {display:grid;gap:5px;max-height:34vh;overflow:auto;}
+.pos-wait-items > div {display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #e2e8f0;padding:6px 0;}
+.pos-wait-items b {white-space:nowrap;}
+.pos-wait-resume {background:#15803d!important;color:white!important;font-weight:800;}

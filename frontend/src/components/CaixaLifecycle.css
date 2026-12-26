@@ -54,3 +54,18 @@
 
 
 }
+
+/* Conferência das retiradas já registradas, sem alterar faturamento. */
+.cash-physical-summary { border:1px solid #cbd5e1; border-radius:9px; padding:12px 14px; background:#f8fafc; color:#1e293b; }
+.cash-physical-summary h3 { font-size:16px; margin:0 0 8px; }
+.cash-physical-summary dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0; }
+.cash-physical-summary dl>div { padding:7px 9px; border-radius:6px; background:white; }
+.cash-physical-summary dt { font-size:12px; font-weight:600; }
+.cash-physical-summary dd { font-size:17px; font-weight:800; margin:4px 0 0; font-variant-numeric:tabular-nums; }
+.cash-physical-summary dl>.cash-sangria { background:#fee2e2; color:#991b1b; border:1px solid #f87171; }
+.cash-physical-summary dl>.cash-expected { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:10px; color:#14532d; background:#dcfce7; border:1px solid #86efac; }
+.cash-physical-summary .cash-expected dd { font-size:21px; margin:0; }
+.cash-physical-summary details { margin-top:9px; font-size:13px; }
+.cash-physical-summary summary { cursor:pointer; color:#991b1b; font-weight:700; }
+.cash-sangria-detail { display:flex; flex-direction:column; gap:2px; padding:7px 0; border-bottom:1px solid #e2e8f0; }
+.cash-sangria-detail small { overflow-wrap:anywhere; }
