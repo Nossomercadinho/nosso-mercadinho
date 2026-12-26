@@ -18,12 +18,14 @@ type Cliente = {
   totalPago?: number;
   saldoDevedor?: number;
   limiteCredito?: number;
+  creditoBloqueado?: number;
+  limiteAposQuitacao?: number | null;
   limiteDisponivel?: number;
 };
 
 type Conta = {
   id: number;
-  vendaId: number;
+  vendaId: number | null;
   valorOriginal: number;
   valorPago: number;
   saldo: number;
@@ -36,7 +38,7 @@ type Conta = {
 type Recebimento = {
   id: number;
   contaReceberId: number;
-  vendaId: number;
+  vendaId: number | null;
   valor: number;
   formaPagamento: string;
   observacao?: string;
@@ -344,7 +346,7 @@ export default function ClientesPrazo() {
                     <span className="cp-section-kicker">CRÉDITO A PRAZO</span>
                     <h3 style={{ margin: '4px 0 0' }}>Limite do cliente</h3>
                   </div>
-                  {!editandoLimite ? (
+                  {(Number(selecionado.creditoBloqueado) || selecionado.limiteAposQuitacao != null) ? null : !editandoLimite ? (
                     <button type="button" className="cp-primary" onClick={() => setEditandoLimite(true)}>
                       Alterar limite
                     </button>
@@ -373,7 +375,7 @@ export default function ClientesPrazo() {
                 </div>
                 {Number(selecionado.limiteDisponivel ?? 0) <= 0 && (
                   <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fff1f2', color: '#b42318', fontWeight: 800 }}>
-                    BLOQUEADO PARA VENDA A PRAZO
+                    {Number(selecionado.creditoBloqueado) ? "NÃO VENDER FIADO — bloqueio definitivo" : selecionado.limiteAposQuitacao != null ? "BLOQUEADO ATÉ QUITAÇÃO INTEGRAL · Limite após quitação: "+moeda(selecionado.limiteAposQuitacao) : "BLOQUEADO PARA VENDA A PRAZO"}
                   </div>
                 )}
               </section>
@@ -420,7 +422,7 @@ export default function ClientesPrazo() {
                         <article className="cp-purchase" key={conta.id}>
                           <div className="cp-purchase-top">
                             <div>
-                              <span className="cp-sale">Venda #{conta.vendaId}</span>
+                              <span className="cp-sale">{conta.vendaId == null ? "Saldo anterior" : "Venda #"+conta.vendaId}</span>
                               <span className={`cp-status ${aberta ? 'open' : 'paid'}`}>
                                 {aberta ? 'EM ABERTO' : conta.status || 'PAGO'}
                               </span>
@@ -492,7 +494,7 @@ export default function ClientesPrazo() {
                         <div className="cp-history-main">
                           <strong>{moeda(r.valor)}</strong>
                           <span>
-                            Venda #{r.vendaId} · {r.formaPagamento}
+                            {r.vendaId == null ? "Saldo anterior" : "Venda #"+r.vendaId} · {r.formaPagamento}
                             {r.executorNome ? ` · ${r.executorNome}` : ''}
                           </span>
                           {r.observacao && <small>{r.observacao}</small>}
@@ -516,7 +518,7 @@ export default function ClientesPrazo() {
                 <span className="cp-section-kicker">RECEBIMENTO</span>
                 <h2>Registrar pagamento</h2>
                 <p>
-                  Venda #{contaReceber.vendaId} · saldo{' '}
+                  {contaReceber.vendaId == null ? "Saldo anterior" : "Venda #"+contaReceber.vendaId} · saldo{' '}
                   <strong>{moeda(contaReceber.saldo)}</strong>
                 </p>
               </div>

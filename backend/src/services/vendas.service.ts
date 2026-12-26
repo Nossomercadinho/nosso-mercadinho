@@ -172,7 +172,9 @@ async function prepararEstruturaAPrazo() {
   await run(`
     CREATE TABLE IF NOT EXISTS contas_receber (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      venda_id INTEGER NOT NULL UNIQUE,
+      venda_id INTEGER UNIQUE,
+      loja_id INTEGER REFERENCES lojas(id),
+      origem TEXT,
       cliente_id INTEGER NOT NULL,
       valor_original REAL NOT NULL,
       valor_pago REAL NOT NULL DEFAULT 0,
@@ -309,25 +311,26 @@ export async function alterarLimiteClientePrazoPdv(lojaId:number,localId:number,
   return transacaoCaixa(async()=>{
     await exigirOperadorCreditoPdv(lojaId,localId,usuarioId,caixaSessaoId,operador);
     await exigirCadastroNaLoja('cliente',clienteId,lojaId);
-    const cliente = await get<any>('SELECT id,nome,cpf,telefone,COALESCE(limite_credito,0) AS limiteCredito FROM clientes WHERE id=? AND ativo=1',[clienteId]);
+    const cliente = await get<any>('SELECT id,nome,cpf,telefone,COALESCE(limite_credito,0) AS limiteCredito,credito_bloqueado AS creditoBloqueado,limite_apos_quitacao AS limiteAposQuitacao FROM clientes WHERE id=? AND ativo=1',[clienteId]);
     if (!cliente) throw new Error('Cliente não encontrado ou inativo.');
+    if (Number(cliente.creditoBloqueado) || cliente.limiteAposQuitacao != null) throw new Error('Crédito bloqueado por regra de cobrança.');
     const limiteAnterior = arredondar(Number(cliente.limiteCredito));
     // Evita sobrescrever um limite que foi alterado após a seleção do cliente.
     if (dados.limiteAnterior !== undefined && validarLimiteCreditoPdv(dados.limiteAnterior)!==limiteAnterior) throw new Error('O limite mudou desde a consulta. Pesquise o cliente novamente antes de alterar.');
     if (limiteAnterior!==limiteCredito) {
-      const alteracao=await run('UPDATE clientes SET limite_credito=?,atualizado_em=CURRENT_TIMESTAMP WHERE id=? AND ativo=1 AND COALESCE(limite_credito,0)=?',[limiteCredito,clienteId,limiteAnterior]);
+      const alteracao=await run('UPDATE clientes SET limite_credito=?,atualizado_em=CURRENT_TIMESTAMP WHERE id=? AND ativo=1 AND COALESCE(limite_credito,0)=? AND credito_bloqueado=0 AND limite_apos_quitacao IS NULL',[limiteCredito,clienteId,limiteAnterior]);
       if(alteracao.changes!==1) throw new Error('O limite mudou desde a consulta. Pesquise o cliente novamente.');
       await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','ALTERACAO_LIMITE_CLIENTE','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({clienteId,cliente:cliente.nome,limiteAnterior,limiteCredito,operador,lojaId})]);
     }
     const credito = await obterCreditoClientePrazo(clienteId);
-    const saldoLocal = await get<any>("SELECT COALESCE(SUM(cr.saldo),0) AS saldo FROM contas_receber cr JOIN vendas v ON v.id=cr.venda_id WHERE cr.cliente_id=? AND v.loja_id=? AND cr.status<>'PAGO'",[clienteId,lojaId]);
+    const saldoLocal = await get<any>("SELECT COALESCE(SUM(cr.saldo),0) AS saldo FROM contas_receber cr LEFT JOIN vendas v ON v.id=cr.venda_id WHERE cr.cliente_id=? AND COALESCE(cr.loja_id,v.loja_id)=? AND cr.status<>'PAGO'",[clienteId,lojaId]);
     return {id:clienteId,nome:cliente.nome,cpf:cliente.cpf,telefone:cliente.telefone,limiteCredito:credito.limiteCredito,saldoDevedor:arredondar(Number(saldoLocal?.saldo||0)),saldoDevedorGlobal:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel};
   });
 }
 
 async function obterCreditoClientePrazo(clienteId: number) {
   const cliente = await get<any>(
-    `SELECT id, nome, COALESCE(limite_credito, 0) AS limiteCredito
+    `SELECT id, nome, COALESCE(limite_credito, 0) AS limiteCredito,credito_bloqueado AS creditoBloqueado,limite_apos_quitacao AS limiteAposQuitacao
      FROM clientes
      WHERE id = ? AND ativo = 1
      LIMIT 1`,
@@ -803,6 +806,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
     if (vendaAPrazo && clienteId) {
       const credito = await obterCreditoClientePrazo(clienteId);
 
+      if (Number(credito.cliente.creditoBloqueado) || credito.cliente.limiteAposQuitacao != null) throw new Error(`Cliente ${credito.cliente.nome} está BLOQUEADO para venda A PRAZO.`);
       const permitido=matriz && podeCadastrarClientePdv(dados.operador);
       if (dados.autorizarExcessoCredito === true && !permitido) throw new Error('Somente Marcos e Ana Flavia podem autorizar venda acima do limite.');
       if (credito.limiteCredito <= 0 || total > credito.limiteDisponivel + 0.009) {

@@ -47,6 +47,9 @@ async function preparar() {
             finally { await executarCadastro('PRAGMA foreign_keys=ON'); }
         }
     }
+    const colunasCredito=await listarCadastro<any>('PRAGMA table_info(clientes)');
+    if (!colunasCredito.some(c=>c.name==='credito_bloqueado')) await executarCadastro('ALTER TABLE clientes ADD COLUMN credito_bloqueado INTEGER NOT NULL DEFAULT 0');
+    if (!colunasCredito.some(c=>c.name==='limite_apos_quitacao')) await executarCadastro('ALTER TABLE clientes ADD COLUMN limite_apos_quitacao REAL');
     await executarCadastro(`CREATE TABLE IF NOT EXISTS clientes_lojas (cliente_id INTEGER NOT NULL REFERENCES clientes(id),
     loja_id INTEGER NOT NULL REFERENCES lojas(id), criado_em TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(cliente_id,loja_id))`);
     await executarCadastro(`CREATE TABLE IF NOT EXISTS fornecedores_lojas (fornecedor_id INTEGER NOT NULL REFERENCES fornecedores(id),

@@ -28,12 +28,23 @@ export function garantirEstruturaCaixas() {
   return estrutura;
 }
 async function prepararEstrutura() {
+  await run(`CREATE TABLE IF NOT EXISTS contas_receber (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, venda_id INTEGER UNIQUE REFERENCES vendas(id),
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id), valor_original REAL NOT NULL,
+    valor_pago REAL NOT NULL DEFAULT 0, saldo REAL NOT NULL, status TEXT NOT NULL DEFAULT 'ABERTO',
+    criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+    loja_id INTEGER REFERENCES lojas(id), origem TEXT
+  )`);
+  const colunasContas=await all<any>('PRAGMA table_info(contas_receber)');
+  if (!colunasContas.some(c=>c.name==='loja_id')) await run('ALTER TABLE contas_receber ADD COLUMN loja_id INTEGER REFERENCES lojas(id)');
+  if (!colunasContas.some(c=>c.name==='origem')) await run('ALTER TABLE contas_receber ADD COLUMN origem TEXT');
+
   await run(`
     CREATE TABLE IF NOT EXISTS contas_receber_recebimentos (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       conta_receber_id INTEGER NOT NULL,
       cliente_id INTEGER NOT NULL,
-      venda_id INTEGER NOT NULL,
+      venda_id INTEGER,
       valor REAL NOT NULL,
       forma_pagamento TEXT NOT NULL,
       executor_id INTEGER,
@@ -235,8 +246,8 @@ export type ResumoCaixa = {
 const dataSql=(d:string)=>d.replace('T',' ').slice(0,19);
 async function recebimentosPeriodo(lojaId:number,inicio:string,fim:string){
   const linhas=await all<any>(`SELECT r.forma_pagamento AS formaPagamento, SUM(r.valor) AS total
-    FROM contas_receber_recebimentos r JOIN vendas v ON v.id=r.venda_id
-    WHERE v.loja_id=? AND v.status='CONCLUIDA' AND SUBSTR(REPLACE(r.recebido_em,'T',' '),1,19)>=? AND SUBSTR(REPLACE(r.recebido_em,'T',' '),1,19)<?
+    FROM contas_receber_recebimentos r JOIN contas_receber cr ON cr.id=r.conta_receber_id LEFT JOIN vendas v ON v.id=cr.venda_id
+    WHERE COALESCE(cr.loja_id,v.loja_id)=? AND (cr.venda_id IS NULL OR v.status='CONCLUIDA') AND SUBSTR(REPLACE(r.recebido_em,'T',' '),1,19)>=? AND SUBSTR(REPLACE(r.recebido_em,'T',' '),1,19)<?
     GROUP BY r.forma_pagamento`,[lojaId,dataSql(inicio),dataSql(fim)]);
   return linhas.map(p=>({formaPagamento:String(p.formaPagamento),total:arredondar(Number(p.total))}));
 }

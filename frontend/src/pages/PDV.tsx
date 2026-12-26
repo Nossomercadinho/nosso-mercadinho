@@ -78,6 +78,8 @@ type ClientePrazoPdv = {
   cpf: string | null;
   telefone: string | null;
   limiteCredito?: number;
+  creditoBloqueado?: number;
+  limiteAposQuitacao?: number | null;
   saldoDevedor?: number;
   saldoDevedorGlobal?: number;
   limiteDisponivel?: number;
@@ -780,6 +782,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         setErro("Selecione um cliente cadastrado para a venda A PRAZO.");
         return;
       }
+      if (numero(clienteSelecionado.creditoBloqueado) || clienteSelecionado.limiteAposQuitacao != null) {setErro("Cliente bloqueado para compras a prazo.");return;}
       const limite = numero(clienteSelecionado.limiteCredito);
       const saldo = numero(clienteSelecionado.saldoDevedor);
       const disponivel = clienteSelecionado.limiteDisponivel != null ? numero(clienteSelecionado.limiteDisponivel) : Math.max(0, limite - saldo);
@@ -1107,9 +1110,9 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             {clienteSelecionado && (
               <div className="pos-credit-selected">
                 <strong>{clienteSelecionado.nome}</strong>
-                {sessao?.matriz && podeCadastrarCliente(sessao.operador) && <button type="button" className="pos-credit-edit" disabled={finalizando} onClick={()=>abrirLimiteCliente(clienteSelecionado)}>{numero(clienteSelecionado.limiteCredito)<=0?'Liberar limite de crédito':'Alterar limite de crédito'}</button>}
+                {sessao?.matriz && podeCadastrarCliente(sessao.operador) && !numero(clienteSelecionado.creditoBloqueado) && clienteSelecionado.limiteAposQuitacao == null && <button type="button" className="pos-credit-edit" disabled={finalizando} onClick={()=>abrirLimiteCliente(clienteSelecionado)}>{numero(clienteSelecionado.limiteCredito)<=0?'Liberar limite de crédito':'Alterar limite de crédito'}</button>}
                 <div className="pos-credit-values"><span>Em aberto <b>{moeda(clienteSelecionado.saldoDevedorGlobal ?? clienteSelecionado.saldoDevedor)}</b></span><span>Limite de crédito <b>{moeda(clienteSelecionado.limiteCredito)}</b></span><span>Disponível para venda <b>{moeda(clienteSelecionado.limiteDisponivel)}</b></span></div>
-                {numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
+                {(numero(clienteSelecionado.creditoBloqueado)>0 || clienteSelecionado.limiteAposQuitacao != null) ? <small className="pos-client-blocked">{numero(clienteSelecionado.creditoBloqueado)>0 ? "NÃO VENDER FIADO — bloqueio definitivo." : "BLOQUEADO até quitar toda a dívida. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
                 {numero(clienteSelecionado.limiteCredito)>0 && total>numero(clienteSelecionado.limiteDisponivel)+.009 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Acima do limite — confirme a autorização ao concluir." : "Crédito insuficiente — venda a prazo bloqueada."}</small>}
               </div>
             )}
@@ -1132,7 +1135,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             finalizando ||
             !itens.length ||
             !localId ||
-            (formaPagamento === "A_PRAZO" && (!clienteSelecionado || (!podeCadastrarCliente(sessao?.operador) && (numero(clienteSelecionado.limiteCredito)<=0 || total>numero(clienteSelecionado.limiteDisponivel)+.009))))
+            (formaPagamento === "A_PRAZO" && (!clienteSelecionado || numero(clienteSelecionado.creditoBloqueado)>0 || clienteSelecionado.limiteAposQuitacao != null || (!podeCadastrarCliente(sessao?.operador) && (numero(clienteSelecionado.limiteCredito)<=0 || total>numero(clienteSelecionado.limiteDisponivel)+.009))))
           }
         >
           <Icon name="check" size={20} />

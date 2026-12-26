@@ -56,6 +56,18 @@
           "type": "text",
           "nullable": true,
           "default": "to_char(timezone('UTC', CURRENT_TIMESTAMP), 'YYYY-MM-DD HH24:MI:SS')"
+        },
+        {
+          "name": "credito_bloqueado",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "limite_apos_quitacao",
+          "type": "numeric",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": [
@@ -3274,7 +3286,7 @@
         {
           "name": "venda_id",
           "type": "bigint",
-          "nullable": false,
+          "nullable": true,
           "default": null
         },
         {
@@ -3318,6 +3330,18 @@
           "type": "text",
           "nullable": true,
           "default": "to_char(timezone('UTC', CURRENT_TIMESTAMP), 'YYYY-MM-DD HH24:MI:SS')"
+        },
+        {
+          "name": "loja_id",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "origem",
+          "type": "text",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": [
@@ -3335,6 +3359,14 @@
         {
           "column": "venda_id",
           "table": "vendas",
+          "referencedColumn": "id",
+          "onDelete": "NO ACTION",
+          "onUpdate": "NO ACTION",
+          "deferrable": true
+        },
+        {
+          "column": "loja_id",
+          "table": "lojas",
           "referencedColumn": "id",
           "onDelete": "NO ACTION",
           "onUpdate": "NO ACTION",
@@ -3367,7 +3399,7 @@
         {
           "name": "venda_id",
           "type": "bigint",
-          "nullable": false,
+          "nullable": true,
           "default": null
         },
         {

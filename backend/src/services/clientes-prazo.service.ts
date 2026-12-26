@@ -1,7 +1,7 @@
 import db from '../database/database';
 import { escopoLojaSql } from './escopo-lojas.service';
 import { garantirVinculosCadastros, cadastroVisivelSql, lojaCadastroAtual, vincularCadastroNaLoja } from './cadastros-lojas.service';
-import { comBloqueioBanco, transacaoCaixa, atualizarFechamentoAposRecebimento } from './caixas.service';
+import { comBloqueioBanco, transacaoCaixa, atualizarFechamentoAposRecebimento, garantirEstruturaCaixas } from './caixas.service';
 
 function run(sql: string, params: any[] = []) {
   return new Promise<{ lastID: number; changes: number }>((resolve, reject) => {
@@ -69,7 +69,9 @@ async function garantirEstrutura() {
   await run(`
     CREATE TABLE IF NOT EXISTS contas_receber (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      venda_id INTEGER NOT NULL UNIQUE,
+      venda_id INTEGER UNIQUE,
+      loja_id INTEGER REFERENCES lojas(id),
+      origem TEXT,
       cliente_id INTEGER NOT NULL,
       valor_original REAL NOT NULL,
       valor_pago REAL NOT NULL DEFAULT 0,
@@ -87,7 +89,7 @@ async function garantirEstrutura() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       conta_receber_id INTEGER NOT NULL,
       cliente_id INTEGER NOT NULL,
-      venda_id INTEGER NOT NULL,
+      venda_id INTEGER,
       valor REAL NOT NULL,
       forma_pagamento TEXT NOT NULL,
       executor_id INTEGER,
@@ -115,6 +117,7 @@ async function garantirEstrutura() {
   await run(
     'CREATE INDEX IF NOT EXISTS idx_recebimentos_conta ON contas_receber_recebimentos(conta_receber_id)'
   );
+  await garantirEstruturaCaixas();
   await garantirVinculosCadastros();
 }
 
@@ -134,6 +137,8 @@ export async function listarClientesPrazo(termo = '') {
         c.cpf,
         c.telefone,
         COALESCE(c.limite_credito, 0) AS limiteCredito,
+        c.credito_bloqueado AS creditoBloqueado,
+        c.limite_apos_quitacao AS limiteAposQuitacao,
         c.ativo,
         c.criado_em AS criadoEm,
         COUNT(DISTINCT cr.id) AS quantidadeCompras,
@@ -147,7 +152,7 @@ export async function listarClientesPrazo(termo = '') {
       FROM clientes c
       LEFT JOIN contas_receber cr
         ON cr.cliente_id = c.id
-        AND EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = cr.venda_id AND ${escopoLojaSql('v_escopo.loja_id')})
+        AND ( (cr.venda_id IS NULL AND ${escopoLojaSql('cr.loja_id')}) OR EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = cr.venda_id AND ${escopoLojaSql('v_escopo.loja_id')}) )
       WHERE c.ativo = 1
         AND ${cadastroVisivelSql('cliente','c.id')}
         AND (
@@ -176,6 +181,8 @@ export async function buscarClientePrazoPorId(clienteId: number) {
         c.cpf,
         c.telefone,
         COALESCE(c.limite_credito, 0) AS limiteCredito,
+        c.credito_bloqueado AS creditoBloqueado,
+        c.limite_apos_quitacao AS limiteAposQuitacao,
         c.ativo,
         c.criado_em AS criadoEm,
         COALESCE(SUM(cr.valor_original), 0) AS totalComprado,
@@ -186,7 +193,7 @@ export async function buscarClientePrazoPorId(clienteId: number) {
       FROM clientes c
       LEFT JOIN contas_receber cr
         ON cr.cliente_id = c.id
-        AND EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = cr.venda_id AND ${escopoLojaSql('v_escopo.loja_id')})
+        AND ( (cr.venda_id IS NULL AND ${escopoLojaSql('cr.loja_id')}) OR EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = cr.venda_id AND ${escopoLojaSql('v_escopo.loja_id')}) )
       WHERE c.id = ?
         AND ${cadastroVisivelSql('cliente','c.id')}
       GROUP BY c.id
@@ -203,25 +210,26 @@ export async function buscarClientePrazoPorId(clienteId: number) {
       SELECT
         cr.id,
         cr.venda_id AS vendaId,
+        cr.origem,
         cr.valor_original AS valorOriginal,
         cr.valor_pago AS valorPago,
         cr.saldo,
         cr.status,
         cr.criado_em AS criadoEm,
-        v.valor_total AS valorVenda,
-        v.loja_id AS lojaId,
+        COALESCE(v.valor_total,cr.valor_original) AS valorVenda,
+        COALESCE(cr.loja_id,v.loja_id) AS lojaId,
         l.nome AS lojaNome,
         v.executor_id AS executorId,
         e.nome AS executorNome
       FROM contas_receber cr
-      INNER JOIN vendas v
+      LEFT JOIN vendas v
         ON v.id = cr.venda_id
       LEFT JOIN lojas l
-        ON l.id = v.loja_id
+        ON l.id = COALESCE(cr.loja_id,v.loja_id)
       LEFT JOIN executores e
         ON e.id = v.executor_id
       WHERE cr.cliente_id = ?
-        AND ${escopoLojaSql('v.loja_id')}
+        AND ${escopoLojaSql('COALESCE(cr.loja_id,v.loja_id)')}
       ORDER BY cr.criado_em DESC, cr.id DESC
     `,
     [clienteId]
@@ -240,12 +248,14 @@ export async function buscarClientePrazoPorId(clienteId: number) {
         e.nome AS executorNome,
         u.nome AS usuarioNome
       FROM contas_receber_recebimentos r
+      JOIN contas_receber cr ON cr.id=r.conta_receber_id
+      LEFT JOIN vendas v ON v.id=cr.venda_id
       LEFT JOIN executores e
         ON e.id = r.executor_id
       LEFT JOIN usuarios u
         ON u.id = r.usuario_id
       WHERE r.cliente_id = ?
-        AND EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = r.venda_id AND ${escopoLojaSql('v_escopo.loja_id')})
+        AND ${escopoLojaSql('COALESCE(cr.loja_id,v.loja_id)')}
       ORDER BY r.recebido_em DESC, r.id DESC
     `,
     [clienteId]
@@ -271,16 +281,17 @@ export async function atualizarLimiteCreditoCliente(
   if (limite < 0) throw new Error('O limite de crédito não pode ser negativo.');
 
   const cliente = await get<any>(
-    `SELECT id FROM clientes WHERE id = ? AND ${cadastroVisivelSql('cliente','clientes.id')} LIMIT 1`,
+    `SELECT id,credito_bloqueado,limite_apos_quitacao FROM clientes WHERE id = ? AND ${cadastroVisivelSql('cliente','clientes.id')} LIMIT 1`,
     [id]
   );
 
   if (!cliente) throw new Error('Cliente não encontrado.');
+  if (Number(cliente.credito_bloqueado) || cliente.limite_apos_quitacao != null) throw new Error('Crédito bloqueado por regra de cobrança.');
 
   await run(
     `UPDATE clientes
      SET limite_credito = ?, atualizado_em = CURRENT_TIMESTAMP
-     WHERE id = ?`,
+     WHERE id = ? AND credito_bloqueado=0 AND limite_apos_quitacao IS NULL`,
     [limite, id]
   );
 
@@ -288,7 +299,7 @@ export async function atualizarLimiteCreditoCliente(
     `SELECT COALESCE(SUM(saldo), 0) AS saldoDevedor
      FROM contas_receber
      WHERE cliente_id = ? AND status <> 'PAGO'
-       AND EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = contas_receber.venda_id AND ${escopoLojaSql('v_escopo.loja_id')})`,
+       AND ((venda_id IS NULL AND ${escopoLojaSql('contas_receber.loja_id')}) OR EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = contas_receber.venda_id AND ${escopoLojaSql('v_escopo.loja_id')}))`,
     [id]
   );
 
@@ -346,7 +357,7 @@ async function registrarRecebimentoImpl(
         cr.status
       FROM contas_receber cr
       WHERE cr.id = ?
-        AND EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = cr.venda_id AND ${escopoLojaSql('v_escopo.loja_id')})
+        AND ( (cr.venda_id IS NULL AND ${escopoLojaSql('cr.loja_id')}) OR EXISTS (SELECT 1 FROM vendas v_escopo WHERE v_escopo.id = cr.venda_id AND ${escopoLojaSql('v_escopo.loja_id')}) )
       LIMIT 1
     `,
     [contaReceberId]
@@ -412,8 +423,12 @@ async function registrarRecebimentoImpl(
       [novoValorPago, novoSaldo, novoStatus, conta.id]
     );
 
-    const venda=await get<any>('SELECT loja_id AS lojaId FROM vendas WHERE id=?',[conta.vendaId]);
-    if(venda) await atualizarFechamentoAposRecebimento(Number(venda.lojaId),dados.usuarioId);
+    // Somente a quitação integral libera os clientes com limite programado.
+    await run(`UPDATE clientes SET limite_credito=limite_apos_quitacao,limite_apos_quitacao=NULL,atualizado_em=CURRENT_TIMESTAMP
+      WHERE id=? AND credito_bloqueado=0 AND limite_apos_quitacao IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM contas_receber WHERE cliente_id=? AND saldo>0)`,[conta.clienteId,conta.clienteId]);
+    const loja=await get<any>('SELECT COALESCE(cr.loja_id,v.loja_id) AS lojaId FROM contas_receber cr LEFT JOIN vendas v ON v.id=cr.venda_id WHERE cr.id=?',[conta.id]);
+    if(loja) await atualizarFechamentoAposRecebimento(Number(loja.lojaId),dados.usuarioId);
 
     return {
       recebimentoId: recebimento.lastID,

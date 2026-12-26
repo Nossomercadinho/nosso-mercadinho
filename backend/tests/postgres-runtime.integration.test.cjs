@@ -250,6 +250,39 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const caixaToken=(await request('/auth/login',null,'POST',{email:'caixa-matriz@pg.test',senha})).token;
     const contexto=(await request('/caixas/contexto',1,'GET',undefined,200,caixaToken));
     assert.equal(contexto.loginCaixa.email,'caixa-matriz@pg.test');assert.equal(contexto.loginCaixa.autorizado,true);
+    // Saldos importados sem venda nem estoque: bloqueios inclusive para Ana/Marcos,
+    // recebimento parcial preserva a regra e só a quitação total libera o limite.
+    const totalVendasAntes=(await db.query('SELECT COUNT(*)::integer AS n FROM vendas')).rows[0].n;
+    const novos=[];
+    for (const [nome,bloqueio,limiteFuturo] of [['Histórico condicional',0,150],['Histórico definitivo',1,null]]) {
+      const c=(await db.query('INSERT INTO clientes(nome,limite_credito,credito_bloqueado,limite_apos_quitacao) VALUES ($1,0,$2,$3) RETURNING id',[nome,bloqueio,limiteFuturo])).rows[0];
+      await db.query('INSERT INTO clientes_lojas(cliente_id,loja_id) VALUES ($1,1)',[c.id]);
+      const conta=(await db.query("INSERT INTO contas_receber(cliente_id,loja_id,origem,valor_original,saldo) VALUES ($1,1,'SALDO_ANTERIOR_TESTE',35,35) RETURNING id",[c.id])).rows[0];
+      const detalhe=await request('/clientes-prazo/'+c.id,1);
+      assert.equal(detalhe.cliente.saldoDevedor,35);
+      assert.equal(detalhe.contas[0].vendaId,null);
+      assert.equal(detalhe.cliente.creditoBloqueado,bloqueio);
+      assert.equal(detalhe.cliente.limiteAposQuitacao,limiteFuturo);
+      await request('/clientes-prazo/'+c.id+'/limite',1,'PATCH',{limiteCredito:500},400);
+      novos.push({c,conta,bloqueio,limiteFuturo});
+    }
+    const novoCaixa=await request('/caixas/abrir',1,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'05 - ANA FLAVIA'},201,caixaToken);
+    for (const {c,conta,bloqueio,limiteFuturo} of novos) {
+      const tentativa={operador:'05 - ANA FLAVIA',itens:[{produtoId:horti.id,quantidade:1,valorHortifruti:7.50}],pagamentos:[{forma:'A_PRAZO',valor:7.50}],cliente:{id:c.id},autorizarExcessoCredito:true};
+      const erro=await request('/vendas',1,'POST',tentativa,400,caixaToken);assert.match(erro.erro,/BLOQUEADO/i);
+      await request('/vendas/pdv/clientes-prazo/'+c.id+'/limite',1,'PATCH',{limiteCredito:500,operador:'05 - ANA FLAVIA'},400,caixaToken);
+      await request('/clientes-prazo/contas/'+conta.id+'/recebimentos',1,'POST',{valor:15,formaPagamento:'PIX'},201);
+      const parcial=(await request('/clientes-prazo/'+c.id,1)).cliente;
+      assert.equal(parcial.saldoDevedor,20);assert.equal(parcial.limiteCredito,0);
+      await request('/clientes-prazo/contas/'+conta.id+'/recebimentos',1,'POST',{valor:20,formaPagamento:'PIX'},201);
+      const quitado=await request('/clientes-prazo/'+c.id,1);
+      assert.equal(quitado.cliente.saldoDevedor,0);assert.equal(quitado.cliente.limiteCredito,limiteFuturo||0);
+      assert.equal(quitado.cliente.creditoBloqueado,bloqueio);assert.equal(quitado.cliente.limiteAposQuitacao,null);
+      assert.equal(quitado.recebimentos.length,2);assert.equal(quitado.recebimentos[0].vendaId,null);
+      if(bloqueio) await request('/vendas',1,'POST',tentativa,400,caixaToken);
+    }
+    assert.equal((await db.query('SELECT COUNT(*)::integer AS n FROM vendas')).rows[0].n,totalVendasAntes);
+
   });
 
 });

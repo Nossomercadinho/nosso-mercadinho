@@ -215,7 +215,7 @@ export async function autorizarEscopoLoja(req: RequestAutenticada, res: Response
       if (financeiro) { sqlRecurso = 'SELECT loja_id FROM financeiro_lancamentos WHERE id = ?'; idRecurso = financeiro[1]; }
       if (nota) { sqlRecurso = 'SELECT loja_id FROM notas_entrada WHERE id = ?'; idRecurso = nota[1]; }
       if (itemNota) { sqlRecurso = 'SELECT n.loja_id FROM notas_entrada_itens i JOIN notas_entrada n ON n.id = i.nota_entrada_id WHERE i.id = ?'; idRecurso = itemNota[1]; }
-      if (recebimento) { sqlRecurso = 'SELECT v.loja_id FROM contas_receber cr JOIN vendas v ON v.id = cr.venda_id WHERE cr.id = ?'; idRecurso = recebimento[1]; }
+      if (recebimento) { sqlRecurso = 'SELECT COALESCE(cr.loja_id,v.loja_id) AS loja_id FROM contas_receber cr LEFT JOIN vendas v ON v.id = cr.venda_id WHERE cr.id = ?'; idRecurso = recebimento[1]; }
       if (sqlRecurso) {
         const recurso = await consultar(sqlRecurso, Number(idRecurso));
         if (!recurso) return res.status(404).json({ sucesso: false, erro: 'Registro não encontrado.' });
