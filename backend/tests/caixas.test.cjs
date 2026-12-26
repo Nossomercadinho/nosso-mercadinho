@@ -365,14 +365,29 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
 
   await t.test('PDV salva preço definitivo da Matriz imediatamente, conserva outras unidades e audita sem venda', async()=>{
     const aberta=(await request('/api/caixas/abrir',cashier.token,'POST',{lojaId:1,localId:1,saldoInicial:0,operador:'Operador Um'},201)).sessao;
+    const cadastro={nome:'Cliente novo de teste',cpf:'98765432100',telefone:'43988887777',operador:'Operador Um',limiteCredito:9999};
+    const rotaCliente='/api/vendas/pdv/clientes-prazo';
+    await request(rotaCliente,cashier.token,'POST',{...cadastro,cpf:'123'},400);
+    await request(rotaCliente,cashier.token,'POST',{...cadastro,operador:'Falso'},400);
+    await request(rotaCliente,cashier.token,'POST',{...cadastro,lojaId:store2},[400,403]);
+    const cliente=(await request(rotaCliente,cashier.token,'POST',cadastro,201)).cliente;
+    assert.equal(cliente.limiteCredito,0);
+    assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[cliente.id])).limite_credito,0);
+    assert.ok(await get('SELECT cliente_id FROM clientes_lojas WHERE cliente_id=? AND loja_id=1',[cliente.id]));
+    assert.equal(await get('SELECT cliente_id FROM clientes_lojas WHERE cliente_id=? AND loja_id=?',[cliente.id,store2]),undefined);
+    assert.equal(await get('SELECT id FROM contas_receber WHERE cliente_id=?',[cliente.id]),undefined);
+    assert.ok((await request('/api/clientes-prazo?q=98765432100',cashier.token)).clientes.some(c=>c.id===cliente.id));
+    await request(rotaCliente,cashier.token,'POST',cadastro,400);
+    await request('/api/clientes-prazo/'+cliente.id+'/limite',cashier.token,'PATCH',{limiteCredito:100},403);
+    await request('/api/vendas',cashier.token,'POST',{...sale(1,'A_PRAZO'),cliente:{id:cliente.id}},400);
     const basePreco=await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId]);
     const global=await get('SELECT preco_venda,preco_custo FROM produtos WHERE id=?',[productId]);
     const filial=await get('SELECT preco_venda,preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=?',[productId,store2]);
     const saldo=await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]);
     const anterior=Number(basePreco.preco_venda);
     const ajustesAntes=await get('SELECT COUNT(*) AS total FROM vendas');
-    const payload=(novoPreco,motivo='Preço da etiqueta',precoAnterior=anterior)=>({operador:'Operador Um',produtoId:productId,novoPreco,precoAnterior,motivo});
-    for(const invalid of [payload(0),payload(-2),payload(8.123),payload(8,''),payload(8,'Preço',anterior+1),{...payload(8),lojaId:store2},{...payload(8),operador:'Operador Falso'}]) await request('/api/vendas/pdv/ajustar-preco',cashier.token,'POST',invalid,[400,403]);
+    const payload=(novoPreco,precoAnterior=anterior)=>({operador:'Operador Um',produtoId:productId,novoPreco,precoAnterior});
+    for(const invalid of [payload(0),payload(-2),payload(8.123),payload(8,anterior+1),{...payload(8),lojaId:store2},{...payload(8),operador:'Operador Falso'}]) await request('/api/vendas/pdv/ajustar-preco',cashier.token,'POST',invalid,[400,403]);
     await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX',8),itens:[{produtoId:productId,quantidade:1,ajustePreco:{tipo:'VENDA',precoAnterior:anterior,novoPreco:8,motivo:'Preço teste'}}]},400);
     const atualizada=await request('/api/vendas/pdv/ajustar-preco',cashier.token,'POST',payload(11));
     assert.equal(atualizada.produto.precoVenda,11);
@@ -381,7 +396,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.deepEqual(await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[productId]),saldo);
     const hist=(await request('/api/caixas/'+aberta.id,admin)).ajustesPrecoHistorico;
     assert.equal(hist.length,1);
-    assert.equal(hist[0].precoAnterior,anterior);assert.equal(hist[0].novoPreco,11);assert.equal(hist[0].operador,'Operador Um');assert.equal(hist[0].motivo,'Preço da etiqueta');
+    assert.equal(hist[0].precoAnterior,anterior);assert.equal(hist[0].novoPreco,11);assert.equal(hist[0].operador,'Operador Um');assert.equal(hist[0].motivo,undefined);
     assert.equal((await request('/api/vendas/pdv/produto/7890000000001',cashier.token)).produto.precoVenda,11);
     assert.equal((await get('SELECT preco_custo FROM produtos_lojas WHERE produto_id=? AND loja_id=1',[productId])).preco_custo,basePreco.preco_custo);
     assert.deepEqual(await get('SELECT preco_venda,preco_custo FROM produtos WHERE id=?',[productId]),global);
@@ -391,7 +406,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const venda=await request('/api/vendas',cashier.token,'POST',vinculo,201);
     assert.equal(venda.valorTotal,22);
     const det=await request('/api/vendas-gestao/'+venda.vendaId,admin);
-    assert.equal(det.itens[0].precoUnitario,11);assert.equal(det.ajustesPreco[0].novoPreco,11);assert.equal(det.ajustesPreco[0].tipo,'MATRIZ');assert.equal(det.ajustesPreco[0].motivo,'Preço da etiqueta');
+    assert.equal(det.itens[0].precoUnitario,11);assert.equal(det.ajustesPreco[0].novoPreco,11);assert.equal(det.ajustesPreco[0].tipo,'MATRIZ');assert.equal(det.ajustesPreco[0].motivo,undefined);
     const normal=await request('/api/vendas',cashier.token,'POST',sale(1,'PIX',11),201);
     assert.equal(normal.valorTotal,11);
     await request('/api/vendas-gestao/'+venda.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar teste'});

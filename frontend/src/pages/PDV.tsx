@@ -139,7 +139,6 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [itemPreco, setItemPreco] = useState<ItemCarrinho | null>(null);
   const [novoPreco, setNovoPreco] = useState('');
   const inputNovoPreco = useRef<HTMLInputElement>(null);
-  const [motivoPreco, setMotivoPreco] = useState('');
   const [salvandoPreco, setSalvandoPreco] = useState(false);
   const [erroPreco, setErroPreco] = useState('');
   const [rapido, setRapido] = useState<ProdutoPdv | null>(null);
@@ -171,6 +170,11 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [clienteSelecionado, setClienteSelecionado] =
     useState<ClientePrazoPdv | null>(null);
   const [buscandoClientes, setBuscandoClientes] = useState(false);
+  const [cadastroClienteAberto, setCadastroClienteAberto] = useState(false);
+  const [cadastroCliente, setCadastroCliente] = useState({nome:'',cpf:'',telefone:''});
+  const [salvandoCliente, setSalvandoCliente] = useState(false);
+  const [erroCliente, setErroCliente] = useState('');
+  const buscaClienteVersao = useRef(0);
   const [carregando, setCarregando] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [erro, setErro] = useState("");
@@ -221,7 +225,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const leitorDisponivel = Boolean(
     contextoCarregado && sessao && localId && !finalizando &&
     (!sessao.matriz || (operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente)) &&
-    !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !(mobile && checkoutOpen)
+    !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !(mobile && checkoutOpen)
   );
 
   // O leitor USB simula um teclado. A operação normal fica com o cursor no
@@ -475,11 +479,13 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   }
 
   async function pesquisarClientesPrazo(termo: string) {
+    const versao = ++buscaClienteVersao.current;
     const q = termo.trim();
     setClienteBusca(termo);
     setClienteSelecionado(null);
     if (q.length < 2) {
       setClientesPrazo([]);
+      setBuscandoClientes(false);
       return;
     }
     setBuscandoClientes(true);
@@ -491,20 +497,49 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       const dados = await resposta.json();
       if (!resposta.ok || !dados.sucesso)
         throw new Error(dados.erro || "Não foi possível buscar os clientes.");
+      if (versao !== buscaClienteVersao.current) return;
       setClientesPrazo(Array.isArray(dados.clientes) ? dados.clientes : []);
     } catch (error: any) {
+      if (versao !== buscaClienteVersao.current) return;
       setClientesPrazo([]);
       setErro(error?.message || "Não foi possível buscar os clientes.");
     } finally {
-      setBuscandoClientes(false);
+      if (versao === buscaClienteVersao.current) setBuscandoClientes(false);
     }
   }
 
   function selecionarClientePrazo(cliente: ClientePrazoPdv) {
+    buscaClienteVersao.current++;
+    setBuscandoClientes(false);
     setClienteSelecionado(cliente);
     setClienteBusca(cliente.nome);
     setClientesPrazo([]);
     setErro("");
+  }
+
+  function abrirCadastroCliente() {
+    if (!sessao?.matriz || sessao.conferenciaPendente || finalizando) return;
+    setCadastroCliente({nome:'',cpf:'',telefone:''});
+    setErroCliente('');
+    setCadastroClienteAberto(true);
+  }
+
+  async function salvarClientePrazo(event: FormEvent) {
+    event.preventDefault();
+    if (!sessao?.matriz || sessao.conferenciaPendente || salvandoCliente || finalizando) return;
+    setSalvandoCliente(true);
+    setErroCliente('');
+    try {
+      const resposta = await fetchAutenticado(`${API}/vendas/pdv/clientes-prazo`,{
+        method:'POST', body:JSON.stringify({...cadastroCliente,operador:sessao.operador,lojaId,localId:sessao.localId})
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível cadastrar o cliente.');
+      selecionarClientePrazo(dados.cliente);
+      setCadastroClienteAberto(false);
+    } catch (e:any) {
+      setErroCliente(e.message || 'Não foi possível cadastrar o cliente.');
+    } finally { setSalvandoCliente(false); }
   }
 
   useEffect(() => {
@@ -517,7 +552,6 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     fecharSugestoes();
     setItemPreco(item);
     setNovoPreco(item.precoUnitario.toFixed(2));
-    setMotivoPreco('');
     setErroPreco('');
   }
   function cancelarAjustePreco() {
@@ -530,18 +564,14 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     if (!sessao?.matriz || !itemPreco || finalizando || salvandoPreco || sessao.conferenciaPendente) return;
     const precoAnterior = itemPreco.precoUnitario;
     const preco = Number(novoPreco);
-    const motivo = motivoPreco.trim();
     if (!Number.isFinite(preco) || preco < 0.01 || preco > 999999999.99 || Math.abs(preco * 100 - Math.round(preco * 100)) > 0.0001) {
       setErroPreco('Informe um preço positivo, com até duas casas decimais.'); return;
     }
     const ajustado = Math.round(preco*100)/100;
-    if (ajustado !== precoAnterior && (motivo.length < 3 || motivo.length > 300)) {
-      setErroPreco('Informe o motivo do ajuste (3 a 300 caracteres).'); return;
-    }
     if (ajustado === precoAnterior) {cancelarAjustePreco();return;}
     setSalvandoPreco(true); setErroPreco('');
     try {
-      const resposta = await fetchAutenticado(`${API}/vendas/pdv/ajustar-preco`,{method:'POST',body:JSON.stringify({produtoId:itemPreco.produtoId,precoAnterior,novoPreco:ajustado,motivo,operador:sessao.operador,lojaId,localId:sessao.localId})});
+      const resposta = await fetchAutenticado(`${API}/vendas/pdv/ajustar-preco`,{method:'POST',body:JSON.stringify({produtoId:itemPreco.produtoId,precoAnterior,novoPreco:ajustado,operador:sessao.operador,lojaId,localId:sessao.localId})});
       const dados=await resposta.json();
       if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível salvar o preço.');
       setItens(atuais=>atuais.map(item=>item.produtoId!==itemPreco.produtoId ? item : {...item,precoUnitario:numero(dados.produto.precoVenda),ajustePrecoId:dados.ajustePrecoId}));
@@ -938,6 +968,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                 autoComplete="off"
               />
             </label>
+            {sessao?.matriz && <button type="button" className="pos-new-client" onClick={abrirCadastroCliente} disabled={finalizando}>+ Cadastrar cliente a prazo</button>}
             {buscandoClientes && <small>Buscando clientes...</small>}
             {clientesPrazo.length > 0 && (
               <div className="pos-client-results">
@@ -960,6 +991,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                   Crédito disponível:{" "}
                   {moeda(clienteSelecionado.limiteDisponivel)}
                 </small>
+                {numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">Aguardando liberação do limite pela administração.</small>}
               </div>
             )}
           </div>
@@ -981,7 +1013,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             finalizando ||
             !itens.length ||
             !localId ||
-            (formaPagamento === "A_PRAZO" && !clienteSelecionado)
+            (formaPagamento === "A_PRAZO" && (!clienteSelecionado || numero(clienteSelecionado.limiteCredito)<=0))
           }
         >
           <Icon name="check" size={20} />
@@ -1286,13 +1318,22 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </>}
       <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<input type="number" required min=".01" step=".01" value={movValor} onChange={e=>setMovValor(e.target.value)}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
+      <Dialog open={cadastroClienteAberto && !sessao?.conferenciaPendente} title="Cadastrar cliente a prazo" close={()=>{if(!salvandoCliente)setCadastroClienteAberto(false);}}>
+        <form className="cash-closing-form pos-adjust-form" onSubmit={salvarClientePrazo}>
+          <label>Nome completo<input autoFocus required maxLength={150} minLength={3} disabled={salvandoCliente} value={cadastroCliente.nome} onChange={e=>setCadastroCliente({...cadastroCliente,nome:e.target.value})}/></label>
+          <label>CPF<input required inputMode="numeric" maxLength={14} disabled={salvandoCliente} placeholder="000.000.000-00" value={cadastroCliente.cpf} onChange={e=>setCadastroCliente({...cadastroCliente,cpf:e.target.value})}/></label>
+          <label>Telefone com DDD<input required type="tel" maxLength={16} disabled={salvandoCliente} placeholder="(43) 99999-9999" value={cadastroCliente.telefone} onChange={e=>setCadastroCliente({...cadastroCliente,telefone:e.target.value})}/></label>
+          <p className="pos-adjust-warning">O cadastro será salvo na Matriz. A administração deverá liberar o limite de crédito antes da compra a prazo.</p>
+          {erroCliente && <p role="alert" className="pos-alert">{erroCliente}</p>}
+          <button type="submit" className="primary-button" disabled={salvandoCliente}>{salvandoCliente ? "Salvando…" : "Salvar cliente"}</button>
+        </form>
+      </Dialog>
       <Dialog open={Boolean(itemPreco) && !sessao?.conferenciaPendente} title="Ajustar preço da Matriz" close={cancelarAjustePreco}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarAjustePreco}>
           <strong>{itemPreco?.nome}</strong>
           <p>Preço do catálogo da Matriz: <strong>{moeda(itemPreco?.precoUnitario)}</strong> por unidade.</p>
           <label>Novo preço de venda por unidade<input ref={inputNovoPreco} type="number" min=".01" max="999999999.99" step=".01" inputMode="decimal" required disabled={salvandoPreco} value={novoPreco} onChange={e=>setNovoPreco(e.target.value)} /></label>
           <p className="pos-adjust-warning" role="status">O novo preço será salvo imediatamente no catálogo da Matriz, inclusive para as próximas vendas. Os outros mercados não serão alterados.</p>
-          <label>Motivo do ajuste<input type="text" maxLength={300} disabled={salvandoPreco} placeholder="Ex.: preço da etiqueta, promoção ou correção" value={motivoPreco} onChange={e=>setMotivoPreco(e.target.value)}/></label>
           {erroPreco && <p role="alert" className="pos-alert">{erroPreco}</p>}
           <button type="submit" className="primary-button" disabled={salvandoPreco}>{salvandoPreco ? "Salvando…" : "Salvar preço da Matriz"}</button>
         </form>

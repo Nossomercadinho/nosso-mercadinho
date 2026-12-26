@@ -9,7 +9,7 @@ type AjustePreco = {
   tipo: 'VENDA' | 'MATRIZ';
   precoAnterior: number;
   novoPreco: number;
-  motivo: string;
+  motivo?: string;
 };
 type ItemVendaEntrada = {
   produtoId: number;
@@ -87,8 +87,8 @@ function validarAjustePreco(valor: unknown): AjustePreco | null {
   const precoValido = (n: unknown): n is number =>
     typeof n === 'number' && Number.isFinite(n) && n >= 0.01 && n <= 999999999.99 && Math.abs(Math.round(n * 100) - n * 100) < 0.0001;
   if (!precoValido(a.precoAnterior) || !precoValido(a.novoPreco)) throw new Error('Informe um preço válido, positivo e com até duas casas decimais.');
-  if (typeof a.motivo !== 'string' || a.motivo.trim().length < 3 || a.motivo.trim().length > 300) throw new Error('Informe o motivo do ajuste de preço (3 a 300 caracteres).');
-  return { tipo:a.tipo, precoAnterior:arredondar(a.precoAnterior), novoPreco:arredondar(a.novoPreco), motivo:a.motivo.trim() };
+  const motivo = typeof a.motivo === 'string' ? a.motivo.trim().slice(0,300) : '';
+  return { tipo:a.tipo, precoAnterior:arredondar(a.precoAnterior), novoPreco:arredondar(a.novoPreco), ...(motivo ? {motivo} : {}) };
 }
 
 // Ajuste definitivo solicitado no caixa. A alteração independe da conclusão da venda.
@@ -246,6 +246,27 @@ async function obterOuCadastrarClientePrazo(cliente: ClientePrazoEntrada, lojaId
 
   await vincularCadastroNaLoja('cliente', novo.lastID, lojaId);
   return novo.lastID;
+}
+
+// O caixa cadastra apenas os dados pessoais; a liberação de crédito é administrativa.
+export async function cadastrarClientePrazoPdv(lojaId:number,localId:number,dados:any,usuarioId:number,executorId:number,caixaSessaoId:number,operador:string) {
+  await garantirEstruturaAPrazo();
+  await garantirVinculosCadastros();
+  const nome = String(dados.nome || '').trim(), cpf = somenteNumeros(dados.cpf), telefone = somenteNumeros(dados.telefone);
+  if (nome.length < 3 || nome.length > 150 || cpf.length !== 11 || telefone.length < 10 || telefone.length > 11) throw new Error('Informe nome completo, CPF com 11 dígitos e telefone com DDD.');
+  return transacaoCaixa(async()=>{
+    const sessao = await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id JOIN locais_estoque le ON le.id=cs.local_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO' AND l.ativo=1 AND le.ativo=1 AND le.permite_venda=1",[caixaSessaoId,usuarioId,lojaId,localId]);
+    if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
+    await exigirLoginCaixa(lojaId,usuarioId);
+    await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
+    const existente = await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]);
+    if (existente) throw new Error('CPF já cadastrado. Pesquise o cliente ou solicite ajuda à administração.');
+    // Não aceite limite informado pelo PDV nem reative/altere clientes existentes.
+    const novo = await run('INSERT INTO clientes(nome,cpf,telefone,limite_credito,ativo) VALUES (?,?,?,0,1)',[nome,cpf,telefone]);
+    await vincularCadastroNaLoja('cliente',novo.lastID,lojaId);
+    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_CLIENTE_PRAZO','clientes',?,?)",[executorId,usuarioId,novo.lastID,JSON.stringify({lojaId,caixaSessaoId,operador})]);
+    return {id:novo.lastID,nome,cpf,telefone,limiteCredito:0,saldoDevedor:0,limiteDisponivel:0};
+  });
 }
 
 async function obterCreditoClientePrazo(clienteId: number) {
