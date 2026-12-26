@@ -1,7 +1,9 @@
 import db from '../database/database';
 import { escopoLojaSql } from './escopo-lojas.service';
-import { garantirVinculosCadastros, cadastroVisivelSql, lojaCadastroAtual, vincularCadastroNaLoja } from './cadastros-lojas.service';
-import { comBloqueioBanco, transacaoCaixa, atualizarFechamentoAposRecebimento, garantirEstruturaCaixas } from './caixas.service';
+import { garantirVinculosCadastros, cadastroVisivelSql, lojaCadastroAtual, vincularCadastroNaLoja, exigirCadastroNaLoja } from './cadastros-lojas.service';
+import { obterUsuarioAcesso } from './acessos.service';
+import { centavosPdv } from '../domain/pdv-operacao';
+import { comBloqueioBanco, transacaoCaixa, atualizarFechamentoAposRecebimento, garantirEstruturaCaixas, exigirSessaoAberta, operadorSessao, obterExecutorUsuario } from './caixas.service';
 
 function run(sql: string, params: any[] = []) {
   return new Promise<{ lastID: number; changes: number }>((resolve, reject) => {
@@ -141,7 +143,7 @@ export async function listarClientesPrazo(termo = '') {
         c.limite_apos_quitacao AS limiteAposQuitacao,
         c.ativo,
         c.criado_em AS criadoEm,
-        COUNT(DISTINCT cr.id) AS quantidadeCompras,
+        COUNT(DISTINCT CASE WHEN cr.venda_id IS NOT NULL THEN cr.id ELSE NULL END) AS quantidadeCompras,
         COALESCE(SUM(cr.valor_original), 0) AS totalComprado,
         COALESCE(SUM(cr.valor_pago), 0) AS totalPago,
         COALESCE(SUM(cr.saldo), 0) AS saldoDevedor,
@@ -185,6 +187,7 @@ export async function buscarClientePrazoPorId(clienteId: number) {
         c.limite_apos_quitacao AS limiteAposQuitacao,
         c.ativo,
         c.criado_em AS criadoEm,
+        COUNT(DISTINCT CASE WHEN cr.venda_id IS NOT NULL THEN cr.id ELSE NULL END) AS quantidadeCompras,
         COALESCE(SUM(cr.valor_original), 0) AS totalComprado,
         COALESCE(SUM(cr.valor_pago), 0) AS totalPago,
         COALESCE(SUM(cr.saldo), 0) AS saldoDevedor,
@@ -216,6 +219,7 @@ export async function buscarClientePrazoPorId(clienteId: number) {
         cr.saldo,
         cr.status,
         cr.criado_em AS criadoEm,
+        v.criado_em AS vendaCriadaEm,
         COALESCE(v.valor_total,cr.valor_original) AS valorVenda,
         COALESCE(cr.loja_id,v.loja_id) AS lojaId,
         l.nome AS lojaNome,
@@ -234,6 +238,21 @@ export async function buscarClientePrazoPorId(clienteId: number) {
     `,
     [clienteId]
   );
+
+  // O item guarda a descrição e o valor efetivamente vendidos, não o preço
+  // atual do catálogo. Contas importadas não têm itens inventados.
+  const itens=await all<any>(`SELECT cr.id AS contaId,vi.id,vi.descricao,vi.quantidade,
+    vi.preco_unitario AS precoUnitario,vi.subtotal
+    FROM contas_receber cr JOIN vendas v ON v.id=cr.venda_id
+    JOIN venda_itens vi ON vi.venda_id=v.id
+    WHERE cr.cliente_id=? AND ${escopoLojaSql('v.loja_id')}
+    ORDER BY cr.id,vi.id`,[clienteId]);
+  const itensPorConta=new Map<number,any[]>();
+  for (const {contaId,...item} of itens) {
+    const id=Number(contaId);
+    if(!itensPorConta.has(id))itensPorConta.set(id,[]);
+    itensPorConta.get(id)!.push(item);
+  }
 
   const recebimentos = await all<any>(
     `
@@ -263,7 +282,7 @@ export async function buscarClientePrazoPorId(clienteId: number) {
 
   return {
     cliente,
-    contas,
+    contas:contas.map(conta=>({...conta,itens:itensPorConta.get(Number(conta.id))||[]})),
     recebimentos,
   };
 }
@@ -456,5 +475,69 @@ export async function cadastrarClientePrazo(dados: any) {
   });
 }
 export function registrarRecebimento(...args: Parameters<typeof registrarRecebimentoImpl>) {
-  return comBloqueioBanco(() => registrarRecebimentoImpl(...args));
+  return transacaoCaixa(() => registrarRecebimentoImpl(...args));
+}
+
+
+// Recebe uma dívida real no caixa da Matriz, sem criar uma nova venda.
+// Distribui o valor pelas contas em ordem cronológica dentro da mesma transação.
+export async function registrarRecebimentoClientePdv(clienteId:number, usuarioId:number, caixaSessaoId:number, dados:any) {
+  await garantirEstrutura();
+  const valorText=String(dados?.valor ?? '').trim();
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(valorText)) throw new Error('Informe um valor válido com até dois centavos.');
+  const valor=Number(valorText.replace(',','.')), centavos=centavosPdv(valor);
+  if (!Number.isSafeInteger(clienteId) || clienteId<=0 || !Number.isSafeInteger(centavos) || centavos<=0 || valor>999999999.99) throw new Error('Informe um cliente e um valor de recebimento válidos.');
+  const forma=String(dados?.formaPagamento||'');
+  if (!['PIX','DINHEIRO','DEBITO_LARANJA','DEBITO_AMARELA','CREDITO_AMARELA','VALE_ALIMENTACAO'].includes(forma)) throw new Error('Escolha uma forma de pagamento disponível na Matriz.');
+  const chave=String(dados?.chaveRecebimento||'').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(chave)) throw new Error('Identificador de recebimento inválido. Reabra a tela.');
+  return transacaoCaixa(async()=>{
+    const acesso=await obterUsuarioAcesso(usuarioId);
+    if (!acesso || !acesso.permissoes.includes('pdv')) throw new Error('Acesso ao caixa não autorizado.');
+    const sessao=await exigirSessaoAberta(acesso);
+    if (!sessao.matriz || Number(sessao.id)!==caixaSessaoId) throw new Error('Recebimento exclusivo do caixa aberto da Matriz.');
+    const lojaId=Number(sessao.lojaId);
+    const operador=await operadorSessao(caixaSessaoId);
+    if (!operador || dados.operador!==operador) throw new Error('Confirme quem está operando o caixa antes de receber.');
+    await exigirCadastroNaLoja('cliente',clienteId,lojaId);
+    const buscarCliente=async()=>{
+      const c=await get<any>(`SELECT id,nome,cpf,telefone,limite_credito AS limiteCredito,
+        credito_bloqueado AS creditoBloqueado,limite_apos_quitacao AS limiteAposQuitacao,
+        COALESCE((SELECT SUM(cr.saldo) FROM contas_receber cr LEFT JOIN vendas v ON v.id=cr.venda_id WHERE cr.cliente_id=c.id AND COALESCE(cr.loja_id,v.loja_id)=?),0) AS saldoDevedor,
+        COALESCE((SELECT SUM(cr.saldo) FROM contas_receber cr WHERE cr.cliente_id=c.id),0) AS saldoDevedorGlobal
+        FROM clientes c WHERE c.id=? AND c.ativo=1`,[lojaId,clienteId]);
+      if (!c) throw new Error('Cliente não encontrado ou inativo.');
+      return {...c,limiteDisponivel:arredondar(Math.max(0,numero(c.limiteCredito)-numero(c.saldoDevedorGlobal)))};
+    };
+    const cliente=await buscarCliente();
+    // Reenvio da mesma operação é idempotente, inclusive após falha de rede.
+    const anterior=await get<any>(`SELECT descricao FROM auditoria_operacoes WHERE modulo='PDV' AND acao='RECEBIMENTO_CLIENTE_PRAZO' AND entidade='caixas_sessoes'
+      AND entidade_id=? AND descricao LIKE ? ORDER BY id DESC LIMIT 1`,[caixaSessaoId,'%'+chave+'%']);
+    if (anterior) {
+      const r=JSON.parse(anterior.descricao);
+      if (r.chaveRecebimento!==chave || r.clienteId!==clienteId || r.valor!==centavos/100 || r.formaPagamento!==forma) throw new Error('Este identificador já foi utilizado em outro recebimento. Confira o histórico antes de tentar novamente.');
+      return {cliente,valorRecebido:r.valor,recebimentos:r.recebimentos,repetido:true};
+    }
+    const contas=await all<any>(`SELECT cr.id,cr.saldo FROM contas_receber cr LEFT JOIN vendas v ON v.id=cr.venda_id
+      WHERE cr.cliente_id=? AND COALESCE(cr.loja_id,v.loja_id)=? AND cr.saldo>0 AND cr.status<>'PAGO'
+        AND (cr.venda_id IS NULL OR v.status='CONCLUIDA')
+      ORDER BY cr.criado_em,cr.id`,[clienteId,lojaId]);
+    const saldo=contas.reduce((s,c)=>s+centavosPdv(numero(c.saldo)),0);
+    if (dados.saldoEsperado!==undefined && centavosPdv(numero(dados.saldoEsperado))!==saldo) throw new Error('O saldo mudou desde a consulta. Feche e pesquise o cliente novamente.');
+    if (centavos>saldo) throw new Error('Valor maior que o saldo em aberto de '+(saldo/100).toFixed(2).replace('.',',')+'.');
+    const executor=await obterExecutorUsuario(acesso);
+    const observacao='PDV Matriz · Operador: '+operador+(String(dados.observacao||'').trim()?' · '+String(dados.observacao).trim().slice(0,400):'');
+    let restante=centavos;
+    const recebimentos=[];
+    for(const conta of contas){
+      if(!restante)break;
+      const parcela=Math.min(restante,centavosPdv(numero(conta.saldo)));
+      const r=await registrarRecebimentoImpl(Number(conta.id),{valor:parcela/100,formaPagamento:forma,executorId:executor.id,usuarioId,observacao});
+      recebimentos.push(r);restante-=parcela;
+    }
+    if(restante!==0)throw new Error('Não foi possível distribuir integralmente o pagamento.');
+    await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','RECEBIMENTO_CLIENTE_PRAZO','caixas_sessoes',?,?)",
+      [executor.id,usuarioId,caixaSessaoId,JSON.stringify({chaveRecebimento:chave,clienteId,cliente:cliente.nome,lojaId,operador,valor:centavos/100,formaPagamento:forma,recebimentos})]);
+    return {cliente:await buscarCliente(),valorRecebido:centavos/100,recebimentos,repetido:false};
+  });
 }

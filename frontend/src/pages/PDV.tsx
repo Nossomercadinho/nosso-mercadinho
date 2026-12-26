@@ -85,6 +85,12 @@ type ClientePrazoPdv = {
   limiteDisponivel?: number;
 };
 
+type ClienteContaPdv = {id:number;vendaId:number|null;criadoEm:string;vendaCriadaEm?:string|null;valorOriginal:number;valorPago:number;saldo:number;itens?:{id:number;descricao:string;quantidade:number;precoUnitario:number;subtotal:number}[]};
+type ClienteRecebimentoPdv={id:number;valor:number;formaPagamento:string;recebidoEm:string;observacao?:string};
+function dataHoraCliente(data:string){
+  const d=new Date(data.includes('T')?data.replace(/(T\d{2}:\d{2}:\d{2})$/,'$1Z'):data.replace(' ','T')+'Z');
+  return Number.isNaN(d.getTime())?data:d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'});
+}
 type FormaPagamento =
   | "PIX"
   | "DINHEIRO"
@@ -186,6 +192,21 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [buscandoClientes, setBuscandoClientes] = useState(false);
   const [cadastroClienteAberto, setCadastroClienteAberto] = useState(false);
   const [clienteLimite, setClienteLimite] = useState<ClientePrazoPdv|null>(null);
+  const [clienteRecebimento,setClienteRecebimento]=useState<ClientePrazoPdv|null>(null);
+  const [clienteHistorico,setClienteHistorico]=useState<ClientePrazoPdv|null>(null);
+  const [historicoContas,setHistoricoContas]=useState<ClienteContaPdv[]>([]);
+  const [historicoRecebimentos,setHistoricoRecebimentos]=useState<ClienteRecebimentoPdv[]>([]);
+  const [carregandoHistoricoCliente,setCarregandoHistoricoCliente]=useState(false);
+  const [erroHistoricoCliente,setErroHistoricoCliente]=useState('');
+  const historicoClienteVersao=useRef(0);
+  const [valorRecebimento,setValorRecebimento]=useState('');
+  const [formaRecebimento,setFormaRecebimento]=useState<FormaPagamento|''>('');
+  const [observacaoRecebimento,setObservacaoRecebimento]=useState('');
+  const [salvandoRecebimento,setSalvandoRecebimento]=useState(false);
+  const [erroRecebimento,setErroRecebimento]=useState('');
+  const chaveRecebimento=useRef('');
+  const travaRecebimento=useRef(false);
+  const dadosRecebimentoPendente=useRef<{valor:number;formaPagamento:FormaPagamento;observacao:string}|null>(null);
   const [hortiAberto,setHortiAberto] = useState(false);
   const [hortiEan,setHortiEan] = useState('');
   const [hortiValor,setHortiValor] = useState('');
@@ -280,7 +301,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const leitorDisponivel = Boolean(
     contextoCarregado && sessao && localId && !finalizando &&
     (!sessao.matriz || (operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente)) &&
-    !historicoVendasAberto && !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !clienteLimite && !hortiAberto && !(mobile && checkoutOpen)
+    !historicoVendasAberto && !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !clienteLimite && !clienteRecebimento && !clienteHistorico && !hortiAberto && !(mobile && checkoutOpen)
   );
 
   // O leitor USB simula um teclado. A operação normal fica com o cursor no
@@ -583,6 +604,53 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     setClienteBusca(cliente.nome);
     setClientesPrazo([]);
     setErro("");
+  }
+
+  async function abrirHistoricoCliente(cliente:ClientePrazoPdv){
+    const versao=++historicoClienteVersao.current;
+    setClienteHistorico(cliente);setHistoricoContas([]);setHistoricoRecebimentos([]);setErroHistoricoCliente('');setCarregandoHistoricoCliente(true);
+    try {
+      const resposta=await fetchAutenticado(`${API}/clientes-prazo/${cliente.id}`,{headers:{"X-Loja-Id":String(sessao?.lojaId || lojaId)}});
+      const dados=await resposta.json();
+      if(!resposta.ok||!dados.sucesso)throw new Error(dados.erro||'Não foi possível carregar o histórico.');
+      if(versao!==historicoClienteVersao.current)return;
+      setClienteHistorico(dados.cliente);setHistoricoContas(dados.contas||[]);setHistoricoRecebimentos(dados.recebimentos||[]);
+      if(clienteSelecionado?.id===cliente.id)setClienteSelecionado(dados.cliente);
+    }catch(e:any){if(versao===historicoClienteVersao.current)setErroHistoricoCliente(e.message||'Falha ao consultar histórico.');}
+    finally{if(versao===historicoClienteVersao.current)setCarregandoHistoricoCliente(false);}
+  }
+  function fecharHistoricoCliente(){historicoClienteVersao.current++;setClienteHistorico(null);}
+  function abrirRecebimentoCliente(cliente:ClientePrazoPdv) {
+    if(!sessao?.matriz || sessao.conferenciaPendente || finalizando || numero(cliente.saldoDevedor)<=0 || travaRecebimento.current)return;
+    setClienteRecebimento(cliente);
+    setValorRecebimento(numero(cliente.saldoDevedor).toFixed(2).replace('.',','));
+    setFormaRecebimento('');setObservacaoRecebimento('');setErroRecebimento('');
+    chaveRecebimento.current=crypto.randomUUID();dadosRecebimentoPendente.current=null;
+  }
+  function fecharRecebimentoCliente(){
+    if(travaRecebimento.current)return;
+    if(dadosRecebimentoPendente.current&&!window.confirm('O status do pagamento ainda não foi confirmado. Confira o histórico antes de lançar novamente. Deseja fechar?'))return;
+    setClienteRecebimento(null);dadosRecebimentoPendente.current=null;
+  }
+  async function salvarRecebimentoCliente(event:FormEvent){
+    event.preventDefault();
+    if(!clienteRecebimento || !sessao?.matriz || sessao.conferenciaPendente || travaRecebimento.current)return;
+    const texto=valorRecebimento.trim();
+    const valor=/^\d+(?:[.,]\d{1,2})?$/.test(texto)?Number(texto.replace(',','.')):NaN;
+    if(!Number.isFinite(valor)||valor<=0||valor>numero(clienteRecebimento.saldoDevedor)+.001||!formaRecebimento){setErroRecebimento('Informe um valor entre R$ 0,01 e o saldo em aberto e escolha a forma de pagamento.');return;}
+    const pendente=dadosRecebimentoPendente.current;
+    if(pendente&&(pendente.valor!==valor||pendente.formaPagamento!==formaRecebimento||pendente.observacao!==observacaoRecebimento)){setErroRecebimento('Um envio anterior ainda precisa ser confirmado. Repita com o mesmo valor e forma, ou confira o histórico antes de reabrir.');return;}
+    if(!pendente&&!window.confirm('Confirma o recebimento de '+moeda(valor)+' de '+clienteRecebimento.nome+'? Registre apenas se o pagamento já foi efetivamente recebido.'))return;
+    travaRecebimento.current=true;setSalvandoRecebimento(true);setErroRecebimento('');
+    dadosRecebimentoPendente.current={valor,formaPagamento:formaRecebimento,observacao:observacaoRecebimento};
+    try{
+      const resposta=await fetchAutenticado(`${API}/vendas/pdv/clientes-prazo/${clienteRecebimento.id}/recebimentos`,{method:'POST',body:JSON.stringify({valor,formaPagamento:formaRecebimento,observacao:observacaoRecebimento,chaveRecebimento:chaveRecebimento.current,saldoEsperado:numero(clienteRecebimento.saldoDevedor),operador:sessao.operador,lojaId:sessao.lojaId,localId:sessao.localId})});
+      const dados=await resposta.json();
+      if(!resposta.ok||!dados.sucesso){if(resposta.status>=400&&resposta.status<500)dadosRecebimentoPendente.current=null;throw new Error(dados.erro||'Não foi possível confirmar o recebimento.');}
+      dadosRecebimentoPendente.current=null;selecionarClientePrazo(dados.cliente);setClienteRecebimento(null);
+      setMensagem('Pagamento recebido: '+moeda(dados.valorRecebido)+' · Saldo em aberto: '+moeda(dados.cliente.saldoDevedor));
+    }catch(e:any){setErroRecebimento((e.message||'Falha no recebimento.')+(dadosRecebimentoPendente.current?' Confira o pagamento ou repita o mesmo envio; o sistema não duplicará o lançamento.':''));}
+    finally{travaRecebimento.current=false;setSalvandoRecebimento(false);}
   }
 
   function abrirHorti(codigo='',editar=false) {
@@ -1109,9 +1177,9 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             )}
             {clienteSelecionado && (
               <div className="pos-credit-selected">
-                <strong className="pos-credit-name">{clienteSelecionado.nome}{numero(clienteSelecionado.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong>
+                <div className="pos-credit-title"><strong className="pos-credit-name">{clienteSelecionado.nome}{numero(clienteSelecionado.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong><button type="button" className="pos-cliente-historico-button" onClick={()=>void abrirHistoricoCliente(clienteSelecionado)}><Icon name="clock" size={15}/> Histórico</button></div>
                 {sessao?.matriz && podeCadastrarCliente(sessao.operador) && !numero(clienteSelecionado.creditoBloqueado) && clienteSelecionado.limiteAposQuitacao == null && <button type="button" className="pos-credit-edit" disabled={finalizando} onClick={()=>abrirLimiteCliente(clienteSelecionado)}>{numero(clienteSelecionado.limiteCredito)<=0?'Liberar limite de crédito':'Alterar limite de crédito'}</button>}
-                <div className="pos-credit-values"><span>Em aberto <b>{moeda(clienteSelecionado.saldoDevedorGlobal ?? clienteSelecionado.saldoDevedor)}</b></span><span>Limite de crédito <b>{moeda(clienteSelecionado.limiteCredito)}</b></span><span>Disponível para venda <b>{moeda(clienteSelecionado.limiteDisponivel)}</b></span></div>
+                <div className="pos-credit-values">{sessao?.matriz && numero(clienteSelecionado.saldoDevedor)>0 ? <button type="button" className="pos-receber-saldo" disabled={finalizando || !!sessao.conferenciaPendente} onClick={()=>abrirRecebimentoCliente(clienteSelecionado)}><span>Em aberto</span><b>{moeda(clienteSelecionado.saldoDevedor)}</b><small>Receber pagamento</small></button> : <span>Em aberto <b>{moeda(clienteSelecionado.saldoDevedorGlobal ?? clienteSelecionado.saldoDevedor)}</b></span>}<span>Limite de crédito <b>{moeda(clienteSelecionado.limiteCredito)}</b></span><span>Disponível para venda <b>{moeda(clienteSelecionado.limiteDisponivel)}</b></span></div>
                 {numero(clienteSelecionado.creditoBloqueado)>0 ? null : clienteSelecionado.limiteAposQuitacao != null ? <small className="pos-client-blocked">{"BLOQUEADO até quitar toda a dívida. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
                 {numero(clienteSelecionado.limiteCredito)>0 && total>numero(clienteSelecionado.limiteDisponivel)+.009 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Acima do limite — confirme a autorização ao concluir." : "Crédito insuficiente — venda a prazo bloqueada."}</small>}
               </div>
@@ -1449,6 +1517,40 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           {hortiErro && <p className="pos-alert" role="alert">{hortiErro}</p>}
           <button type="submit" className="primary-button" disabled={!hortiEan || hortiSalvando}>{hortiSalvando?'Salvando…':hortiEdicao?'Atualizar valor':'Adicionar à venda'}</button>
         </form>
+      </Dialog>
+      <Dialog open={Boolean(clienteHistorico)} title="Histórico do cliente a prazo" close={fecharHistoricoCliente}>
+        {clienteHistorico && <div className="pos-client-history">
+          <div className="pos-receber-resumo"><strong>{clienteHistorico.nome}</strong><span>Em aberto na Matriz</span><b>{moeda(clienteHistorico.saldoDevedor)}</b></div>
+          {carregandoHistoricoCliente?<p>Carregando histórico…</p>:erroHistoricoCliente?<p role="alert">{erroHistoricoCliente}</p>:<>
+            <h3>Compras e saldos anteriores</h3>
+            {!historicoContas.length && <p>Nenhum débito registrado.</p>}
+            {historicoContas.map(conta=><article key={conta.id} className="pos-client-history-entry">
+              <div className="pos-client-history-heading"><strong>{conta.vendaId==null?'Saldo anterior':'Venda #'+conta.vendaId}</strong><b>{moeda(conta.valorOriginal)}</b></div>
+              <small>{conta.vendaId==null?'Registrado em ':'Compra em '}{dataHoraCliente(conta.vendaCriadaEm||conta.criadoEm)}</small>
+              {conta.vendaId!=null && (conta.itens?.length ? conta.itens.map(item=><div className="pos-client-history-item" key={item.id}><span>{Number(item.quantidade).toLocaleString('pt-BR')} × {item.descricao} <small>({moeda(item.precoUnitario)}/un.)</small></span><b>{moeda(item.subtotal)}</b></div>):<small>Itens não disponíveis no registro original.</small>)}
+              <div className="pos-client-history-heading"><small>Pago: {moeda(conta.valorPago)}</small><strong>Saldo: {moeda(conta.saldo)}</strong></div>
+            </article>)}
+            <h3>Pagamentos recebidos</h3>
+            {!historicoRecebimentos.length&&<p>Nenhum pagamento registrado.</p>}
+            {historicoRecebimentos.map(r=><article key={r.id} className="pos-client-history-entry"><div className="pos-client-history-heading"><strong>{formas.find(f=>f[0]===r.formaPagamento)?.[1]||r.formaPagamento}</strong><b>{moeda(r.valor)}</b></div><small>{dataHoraCliente(r.recebidoEm)}</small>{r.observacao&&<small>{r.observacao}</small>}</article>)}
+          </>}
+        </div>}
+      </Dialog>
+      <Dialog open={Boolean(clienteRecebimento) && !sessao?.conferenciaPendente} title="Receber pagamento a prazo" close={fecharRecebimentoCliente}>
+        {clienteRecebimento && <form className="cash-closing-form pos-receber-form" onSubmit={salvarRecebimentoCliente}>
+          <div className="pos-receber-resumo"><strong>{clienteRecebimento.nome}</strong><span>Saldo em aberto na Matriz</span><b>{moeda(clienteRecebimento.saldoDevedor)}</b></div>
+          <div className="pos-receber-opcoes">
+            <button type="button" className="secondary-button" disabled={salvandoRecebimento} onClick={()=>setValorRecebimento(numero(clienteRecebimento.saldoDevedor).toFixed(2).replace('.',','))}>Pagar total</button>
+            <button type="button" className="secondary-button" disabled={salvandoRecebimento} onClick={()=>setValorRecebimento('')}>Pagar parcial</button>
+          </div>
+          <label>Valor recebido (R$)<input type="text" inputMode="decimal" required autoFocus maxLength={12} value={valorRecebimento} onChange={e=>setValorRecebimento(e.target.value)} disabled={salvandoRecebimento} placeholder="0,00"/></label>
+          <label>Forma de pagamento<select required value={formaRecebimento} onChange={e=>setFormaRecebimento(e.target.value as FormaPagamento)} disabled={salvandoRecebimento}><option value="">Selecione a forma</option>{formas.filter(f=>f[0]!=='A_PRAZO').map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <div className="pos-receber-restante"><span>Saldo após recebimento</span><strong>{moeda(Math.max(0,numero(clienteRecebimento.saldoDevedor)-numero(valorRecebimento.replace(',','.'))))}</strong></div>
+          <label>Observação (opcional)<input maxLength={400} value={observacaoRecebimento} onChange={e=>setObservacaoRecebimento(e.target.value)} disabled={salvandoRecebimento}/></label>
+          <small>O pagamento será abatido dos débitos mais antigos. Não altera a venda atual.</small>
+          {erroRecebimento&&<p className="pos-client-blocked" role="alert">{erroRecebimento}</p>}
+          <button className="primary-button pos-confirmar-recebimento" type="submit" disabled={salvandoRecebimento || !formaRecebimento}>{salvandoRecebimento?'Registrando…':'Confirmar recebimento'}</button>
+        </form>}
       </Dialog>
       <Dialog open={cadastroClienteAberto && podeCadastrarCliente(sessao?.operador) && !sessao?.conferenciaPendente} title={clienteLimite?'Liberar ou alterar limite de crédito':'Cadastrar cliente a prazo'} close={()=>{if(!salvandoCliente){setCadastroClienteAberto(false);setClienteLimite(null);}}}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarClientePrazo}>

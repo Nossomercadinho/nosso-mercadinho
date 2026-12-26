@@ -1406,3 +1406,28 @@
   border: 1px solid #991b1b; border-radius: 5px; padding: 4px 7px;
   font-size: 13px; line-height: 1.2; font-weight: 900; white-space: normal;
 }
+
+.pos .pos-receber-saldo {
+  display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:left;
+  border:2px solid #187449;border-radius:8px;background:#e9f8ee;color:#14532d;
+  font:inherit;font-weight:700;padding:5px 8px;cursor:pointer;
+}
+.pos .pos-receber-saldo b {font-size:17px;color:#14532d}
+.pos .pos-receber-saldo small {font-size:11px;font-weight:800;text-decoration:underline;color:#14532d}
+.pos .pos-receber-saldo:hover {background:#d1f1dc}
+.pos-receber-resumo {display:grid;gap:3px;border:1px solid #bcd8cb;background:#edf8f1;border-radius:9px;padding:12px;color:#144b30}
+.pos-receber-resumo b {font-size:27px}
+.pos-receber-opcoes {display:flex;gap:8px}
+.pos-receber-opcoes button {flex:1;padding:10px;font-weight:800}
+.pos-receber-restante {display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;background:#f2f5f9;border-radius:8px}
+.pos-receber-form .pos-confirmar-recebimento {background:#17803d;border-color:#17803d;color:#fff;padding:12px;font-size:16px;font-weight:800}
+
+.pos-credit-title {display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap}
+.pos .pos-cliente-historico-button {display:inline-flex;align-items:center;gap:5px;background:#eff6ff;border:1px solid #2563eb;border-radius:6px;color:#1e40af;font-size:13px;font-weight:800;padding:5px 8px;cursor:pointer}
+.pos-client-history {display:grid;gap:10px;color:#172b43}
+.pos-client-history h3 {font-size:17px;margin:6px 0 0}
+.pos-client-history-entry {display:grid;gap:5px;border:1px solid #d7e0ea;border-radius:8px;padding:10px}
+.pos-client-history-heading,.pos-client-history-item {display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.pos-client-history-item {border-top:1px solid #e2e8f0;padding:6px 0}
+.pos-client-history-item b,.pos-client-history-heading b {white-space:nowrap}
+.pos-client-history-entry small {font-size:13px;color:#42566b}

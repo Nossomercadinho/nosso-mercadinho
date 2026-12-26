@@ -170,3 +170,8 @@
   font-size: 11px; line-height: 1.2; font-weight: 900; white-space: normal;
 }
 .cp-client-hero .cp-no-credit-label { font-size: 13px; }
+
+.cp-purchase-items {display:grid;gap:6px;margin-top:10px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px}
+.cp-purchase-item {display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-top:6px;border-top:1px solid #e2e8f0}
+.cp-purchase-item small {display:block;color:#64748b;font-size:12px}
+.cp-purchase-item>strong {white-space:nowrap}

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { registrarRecebimentoClientePdv } from '../services/clientes-prazo.service';
 import { consultarProdutoExterno } from '../services/consulta-ean.service';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
 import { sugerirNomeNotaPdv, buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, alterarLimiteClientePrazoPdv, prepararHortifrutiPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
@@ -84,6 +85,13 @@ router.patch('/pdv/clientes-prazo/:id/limite', autorizarModulo('pdv'), async (re
     const cliente=await alterarLimiteClientePrazoPdv(lojaId,localId,Number(req.params.id),req.body||{},acesso.id,executor.id,sessao.id,req.body?.operador);
     res.json({sucesso:true,cliente});
   } catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
+});
+router.post('/pdv/clientes-prazo/:id/recebimentos', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{
+  try {
+    const {acesso,sessao}=await destinoPdv(req);
+    const resultado=await registrarRecebimentoClientePdv(Number(req.params.id),acesso.id,Number(sessao.id),req.body||{});
+    res.status(201).json({sucesso:true,...resultado});
+  } catch(e:any) {res.status(400).json({sucesso:false,erro:e.message||'Não foi possível registrar o recebimento.'});}
 });
 router.post('/pdv/ajustar-preco', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{
   try {

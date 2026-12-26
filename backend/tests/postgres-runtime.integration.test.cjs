@@ -201,6 +201,9 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.equal((await db.query('SELECT saldo FROM contas_receber WHERE venda_id=$1',[autorizada.vendaId])).rows[0].saldo,7.5);
     const clienteEmAberto=(await request('/clientes-prazo/'+clientePdv.id,1)).cliente;
     assert.equal(clienteEmAberto.saldoDevedorGlobal,7.5);assert.equal(clienteEmAberto.limiteDisponivel,0);
+    const compraHistorico=(await request('/clientes-prazo/'+clientePdv.id,1)).contas.find(c=>c.vendaId===autorizada.vendaId);
+    assert.ok(compraHistorico.vendaCriadaEm);assert.equal(compraHistorico.valorOriginal,7.5);
+    assert.equal(compraHistorico.itens[0].descricao,'Limão');assert.equal(compraHistorico.itens[0].subtotal,7.5);
     const linhaPrazo=(await request('/caixas/historico-vendas?data='+dia,1)).vendas.find(v=>v.id===autorizada.vendaId);
     assert.equal(linhaPrazo.dividaRegistrada,true);assert.equal(linhaPrazo.modoTeste,opened.modoTeste);
     await request('/vendas-gestao/'+autorizada.vendaId+'/cancelar',1,'POST',{motivo:'Cancelar crédito de teste'});
@@ -271,17 +274,36 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
       const tentativa={operador:'05 - ANA FLAVIA',itens:[{produtoId:horti.id,quantidade:1,valorHortifruti:7.50}],pagamentos:[{forma:'A_PRAZO',valor:7.50}],cliente:{id:c.id},autorizarExcessoCredito:true};
       const erro=await request('/vendas',1,'POST',tentativa,400,caixaToken);assert.match(erro.erro,/BLOQUEADO/i);
       await request('/vendas/pdv/clientes-prazo/'+c.id+'/limite',1,'PATCH',{limiteCredito:500,operador:'05 - ANA FLAVIA'},400,caixaToken);
-      await request('/clientes-prazo/contas/'+conta.id+'/recebimentos',1,'POST',{valor:15,formaPagamento:'PIX'},201);
+      // Segundo débito do mesmo cliente: um pagamento atravessa duas contas.
+      await db.query("UPDATE contas_receber SET criado_em='2026-12-01 12:00:00' WHERE id=$1",[conta.id]);
+      const segunda=(await db.query("INSERT INTO contas_receber(cliente_id,loja_id,origem,valor_original,saldo,criado_em) VALUES ($1,1,'SALDO_ANTERIOR_TESTE_2',10,10,'2026-12-02 12:00:00') RETURNING id",[c.id])).rows[0];
+      const rota='/vendas/pdv/clientes-prazo/'+c.id+'/recebimentos';
+      const body={valor:40,formaPagamento:'PIX',operador:'05 - ANA FLAVIA',saldoEsperado:45,chaveRecebimento:require('node:crypto').randomUUID()};
+      await request(rota,1,'POST',{...body,formaPagamento:'CREDITO_LARANJA'},400,caixaToken);
+      await request(rota,1,'POST',{...body,valor:46},400,caixaToken);
+      await request(rota,1,'POST',{...body,operador:'01 - MARCOS'},400,caixaToken);
+      await request('/vendas/pdv/clientes-prazo/'+customer.id+'/recebimentos',1,'POST',body,400,caixaToken);
+      const recebido=await request(rota,1,'POST',body,201,caixaToken);
+      assert.equal(recebido.valorRecebido,40);assert.equal(recebido.recebimentos.length,2);
+      assert.equal(recebido.recebimentos[0].contaReceberId,conta.id);
+      assert.equal(recebido.recebimentos[1].contaReceberId,segunda.id);
+      const duplicado=await request(rota,1,'POST',body,201,caixaToken);
+      assert.equal(duplicado.repetido,true);assert.equal(duplicado.cliente.saldoDevedor,5);
       const parcial=(await request('/clientes-prazo/'+c.id,1)).cliente;
-      assert.equal(parcial.saldoDevedor,20);assert.equal(parcial.limiteCredito,0);
-      await request('/clientes-prazo/contas/'+conta.id+'/recebimentos',1,'POST',{valor:20,formaPagamento:'PIX'},201);
+      assert.equal(parcial.saldoDevedor,5);assert.equal(parcial.limiteCredito,0);
+      await request(rota,1,'POST',{...body,valor:5,formaPagamento:'DINHEIRO',saldoEsperado:5,chaveRecebimento:require('node:crypto').randomUUID()},201,caixaToken);
       const quitado=await request('/clientes-prazo/'+c.id,1);
       assert.equal(quitado.cliente.saldoDevedor,0);assert.equal(quitado.cliente.limiteCredito,limiteFuturo||0);
       assert.equal(quitado.cliente.creditoBloqueado,bloqueio);assert.equal(quitado.cliente.limiteAposQuitacao,null);
-      assert.equal(quitado.recebimentos.length,2);assert.equal(quitado.recebimentos[0].vendaId,null);
+      assert.equal(quitado.recebimentos.length,3);assert.equal(quitado.recebimentos[0].vendaId,null);assert.ok(quitado.recebimentos[0].observacao.includes("05 - ANA FLAVIA"));
       if(bloqueio) await request('/vendas',1,'POST',tentativa,400,caixaToken);
     }
     assert.equal((await db.query('SELECT COUNT(*)::integer AS n FROM vendas')).rows[0].n,totalVendasAntes);
+    const resumoRecebimento=(await request('/caixas/'+novoCaixa.sessao.id,1,'GET',undefined,200,caixaToken)).resumo;
+    assert.equal(resumoRecebimento.recebimentosPorForma.find(f=>f.formaPagamento==='PIX').total,80);
+    assert.equal(resumoRecebimento.recebimentosPorForma.find(f=>f.formaPagamento==='DINHEIRO').total,10);
+    assert.equal(resumoRecebimento.totalEntradas,90);
+    assert.equal(resumoRecebimento.quantidadeVendas,0);
 
   });
 

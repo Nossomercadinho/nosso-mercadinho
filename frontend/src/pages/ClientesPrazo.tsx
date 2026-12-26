@@ -31,6 +31,8 @@ type Conta = {
   saldo: number;
   status: string;
   criadoEm: string;
+  vendaCriadaEm?: string | null;
+  itens?: {id:number;descricao:string;quantidade:number;precoUnitario:number;subtotal:number}[];
   lojaNome?: string;
   executorNome?: string;
 };
@@ -56,7 +58,7 @@ function moeda(valor: unknown) {
 function dataHora(valor: string) {
   if (!valor) return '-';
   const d = new Date(valor.includes('T') ? valor : valor.replace(' ', 'T') + 'Z');
-  return Number.isNaN(d.getTime()) ? valor : d.toLocaleString('pt-BR');
+  return Number.isNaN(d.getTime()) ? valor : d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
 }
 
 function cpfFormatado(cpf: string | null) {
@@ -383,11 +385,11 @@ export default function ClientesPrazo() {
               <div className="cp-metrics">
                 <div className="cp-metric">
                   <span>Compras</span>
-                  <strong>{selecionado.quantidadeCompras ?? contas.length}</strong>
+                  <strong>{selecionado.quantidadeCompras ?? contas.filter(c=>c.vendaId!=null).length}</strong>
                   <small>registradas</small>
                 </div>
                 <div className="cp-metric">
-                  <span>Total comprado</span>
+                  <span>Total de débitos</span>
                   <strong>
                     {moeda(
                       selecionado.totalComprado ??
@@ -407,7 +409,7 @@ export default function ClientesPrazo() {
                 <div className="cp-panel-title">
                   <div>
                     <span className="cp-section-kicker">CONTAS</span>
-                    <h3>Compras A Prazo</h3>
+                    <h3>Histórico de compras e saldos anteriores</h3>
                   </div>
                   <span className="cp-badge">{contas.length} registro(s)</span>
                 </div>
@@ -434,11 +436,11 @@ export default function ClientesPrazo() {
 
                           <div className="cp-purchase-grid">
                             <div>
-                              <small>Data</small>
-                              <span>{dataHora(conta.criadoEm)}</span>
+                              <small>{conta.vendaId==null?"Saldo registrado em":"Data e horário da compra"}</small>
+                              <span>{dataHora(conta.vendaCriadaEm || conta.criadoEm)}</span>
                             </div>
                             <div>
-                              <small>Valor da compra</small>
+                              <small>{conta.vendaId==null?"Saldo anterior":"Valor da compra"}</small>
                               <span>{moeda(conta.valorOriginal)}</span>
                             </div>
                             <div>
@@ -453,6 +455,11 @@ export default function ClientesPrazo() {
                             )}
                           </div>
 
+                          {conta.vendaId!=null && <div className="cp-purchase-items">
+                            <strong>Produtos comprados</strong>
+                            {(conta.itens||[]).map(item=><div key={item.id} className="cp-purchase-item"><span><b>{item.descricao}</b><small>{Number(item.quantidade).toLocaleString('pt-BR')} × {moeda(item.precoUnitario)}</small></span><strong>{moeda(item.subtotal)}</strong></div>)}
+                            {!conta.itens?.length && <small>Itens não disponíveis no registro original.</small>}
+                          </div>}
                           {aberta && (
                             <div className="cp-purchase-actions">
                               <span>
