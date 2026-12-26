@@ -168,6 +168,16 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const noContact=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Cliente PG sem contato',operador:'05 - ANA FLAVIA'},201)).cliente;
     const noContact2=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Cliente PG sem contato',operador:'05 - ANA FLAVIA'},201)).cliente;
     assert.notEqual(noContact.id,noContact2.id);assert.equal(noContact.cpf,null);assert.equal(noContact.telefone,null);
+    const rotaLimitePdv='/vendas/pdv/clientes-prazo/'+noContact.id+'/limite';
+    const limiteAtualizado=(await request(rotaLimitePdv,1,'PATCH',{limiteCredito:'125,50',limiteAnterior:0,operador:'05 - ANA FLAVIA'})).cliente;
+    assert.equal(limiteAtualizado.limiteCredito,125.5);assert.equal(limiteAtualizado.limiteDisponivel,125.5);
+    assert.equal((await db.query('SELECT limite_credito FROM clientes WHERE id=$1',[noContact.id])).rows[0].limite_credito,125.5);
+    assert.equal((await db.query('SELECT id FROM contas_receber WHERE cliente_id=$1',[noContact.id])).rowCount,0);
+    const limiteAuditado=(await request('/caixas/'+opened.id,1)).limitesAlteradosHistorico.find(c=>c.clienteId===noContact.id);
+    assert.equal(limiteAuditado.limiteAnterior,0);assert.equal(limiteAuditado.limiteCredito,125.5);assert.equal(limiteAuditado.operador,'05 - ANA FLAVIA');
+    await request(rotaLimitePdv,1,'PATCH',{limiteCredito:200,limiteAnterior:0,operador:'05 - ANA FLAVIA'},400);
+    await request('/vendas/pdv/clientes-prazo/'+customer.id+'/limite',1,'PATCH',{limiteCredito:100,operador:'05 - ANA FLAVIA'},400);
+
     const horti=(await request('/vendas/pdv/hortifruti',1,'POST',{ean:'9910000000000000002',operador:'05 - ANA FLAVIA'})).produto;
     assert.equal(horti.nome,'Limão');assert.equal(horti.precoVariavel,true);
     const vh=await request('/vendas',1,'POST',{operador:'05 - ANA FLAVIA',itens:[{produtoId:horti.id,quantidade:1,valorHortifruti:5.7}],pagamentos:[{forma:'PIX',valor:5.7}]},201);

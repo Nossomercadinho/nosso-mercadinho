@@ -256,29 +256,63 @@ async function obterOuCadastrarClientePrazo(cliente: ClientePrazoEntrada, lojaId
   return novo.lastID;
 }
 
-// Marcos e Ana Flávia podem definir o limite inicial ao cadastrar, sem alterar clientes existentes.
+function validarLimiteCreditoPdv(informado: unknown) {
+  const limite = typeof informado === 'number' ? informado : (typeof informado === 'string' && /^\d+(?:[.,]\d{1,2})?$/.test(informado.trim()) ? Number(informado.trim().replace(',','.')) : NaN);
+  if (!Number.isFinite(limite) || limite < 0 || limite > 999999999.99 || Math.abs(limite*100 - Math.round(limite*100)) > 0.0001) throw new Error('Informe um limite de crédito válido, maior ou igual a zero, com até duas casas decimais.');
+  return arredondar(limite);
+}
+
+// Permissão de crédito verificada no servidor pelo operador vigente da sessão.
+async function exigirOperadorCreditoPdv(lojaId:number,localId:number,usuarioId:number,caixaSessaoId:number,operador:unknown) {
+  const sessao = await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id JOIN locais_estoque le ON le.id=cs.local_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO' AND l.ativo=1 AND le.ativo=1 AND le.permite_venda=1",[caixaSessaoId,usuarioId,lojaId,localId]);
+  if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
+  await exigirLoginCaixa(lojaId,usuarioId);
+  await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
+  if (!podeCadastrarClientePdv(operador)) throw new Error('Somente Marcos e Ana Flavia podem cadastrar clientes ou definir limites de crédito no PDV.');
+}
+
+// Marcos e Ana Flávia podem definir o limite inicial ao cadastrar.
 export async function cadastrarClientePrazoPdv(lojaId:number,localId:number,dados:any,usuarioId:number,executorId:number,caixaSessaoId:number,operador:string) {
   await garantirEstruturaAPrazo();
   await garantirVinculosCadastros();
   const nome = String(dados.nome || '').trim(), cpf = somenteNumeros(dados.cpf) || null, telefone = somenteNumeros(dados.telefone) || null;
   if (nome.length < 2 || nome.length > 150 || (cpf && cpf.length !== 11) || (telefone && (telefone.length < 10 || telefone.length > 11))) throw new Error('Informe o nome. CPF e telefone, se preenchidos, devem ser válidos.');
   return transacaoCaixa(async()=>{
-    const sessao = await get<any>("SELECT cs.aberto_em AS abertoEm,l.tipo FROM caixas_sessoes cs JOIN lojas l ON l.id=cs.loja_id JOIN locais_estoque le ON le.id=cs.local_id WHERE cs.id=? AND cs.usuario_id=? AND cs.loja_id=? AND cs.local_id=? AND cs.status='ABERTO' AND l.ativo=1 AND le.ativo=1 AND le.permite_venda=1",[caixaSessaoId,usuarioId,lojaId,localId]);
-    if (sessao?.tipo!=='MATRIZ' || diaPdv(sessao.abertoEm)!==diaPdv() || operadorValido(await operadorSessao(caixaSessaoId))!==operador) throw new Error('Abra o caixa da Matriz e confirme o operador.');
-    await exigirLoginCaixa(lojaId,usuarioId);
-    await exigirConferenciaEmDia(caixaSessaoId,sessao.abertoEm);
-    if (!podeCadastrarClientePdv(operador)) throw new Error('Somente Marcos e Ana Flavia podem cadastrar clientes a prazo no PDV.');
+    await exigirOperadorCreditoPdv(lojaId,localId,usuarioId,caixaSessaoId,operador);
     const existente = cpf ? await get<any>('SELECT id FROM clientes WHERE cpf = ?', [cpf]) : undefined;
     if (existente) throw new Error('CPF já cadastrado. Pesquise o cliente ou solicite ajuda à administração.');
-    const informado = dados.limiteCredito ?? 0;
-    const limite = typeof informado === 'number' ? informado : (typeof informado === 'string' && /^\d+(?:[.,]\d{1,2})?$/.test(informado.trim()) ? Number(informado.replace(',','.')) : NaN);
-    if (!Number.isFinite(limite) || limite < 0 || limite > 999999999.99 || Math.abs(limite*100 - Math.round(limite*100)) > 0.0001) throw new Error('Informe um limite de crédito válido, maior ou igual a zero, com até duas casas decimais.');
-    const limiteCredito = arredondar(limite);
+    const limiteCredito = validarLimiteCreditoPdv(dados.limiteCredito ?? 0);
     const novo = await run('INSERT INTO clientes(nome,cpf,telefone,limite_credito,ativo) VALUES (?,?,?,?,1)',[nome,cpf,telefone,limiteCredito]);
     await vincularCadastroNaLoja('cliente',novo.lastID,lojaId);
     await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','CADASTRO_CLIENTE_PRAZO','clientes',?,?)",[executorId,usuarioId,novo.lastID,JSON.stringify({lojaId,caixaSessaoId,operador,limiteCredito})]);
     if (limiteCredito>0) await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','LIMITE_INICIAL_CLIENTE','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({clienteId:novo.lastID,cliente:nome,limiteCredito,operador,lojaId})]);
     return {id:novo.lastID,nome,cpf,telefone,limiteCredito,saldoDevedor:0,saldoDevedorGlobal:0,limiteDisponivel:limiteCredito};
+  });
+}
+
+// O limite é do cadastro do cliente (global, assim como a validação da venda).
+// Não cria vendas, contas a receber, lançamentos financeiros ou vínculos de loja.
+export async function alterarLimiteClientePrazoPdv(lojaId:number,localId:number,clienteId:number,dados:any,usuarioId:number,executorId:number,caixaSessaoId:number,operador:string) {
+  await garantirEstruturaAPrazo();
+  await garantirVinculosCadastros();
+  if (!Number.isSafeInteger(clienteId) || clienteId<=0) throw new Error('Cliente inválido.');
+  const limiteCredito = validarLimiteCreditoPdv(dados?.limiteCredito);
+  return transacaoCaixa(async()=>{
+    await exigirOperadorCreditoPdv(lojaId,localId,usuarioId,caixaSessaoId,operador);
+    await exigirCadastroNaLoja('cliente',clienteId,lojaId);
+    const cliente = await get<any>('SELECT id,nome,cpf,telefone,COALESCE(limite_credito,0) AS limiteCredito FROM clientes WHERE id=? AND ativo=1',[clienteId]);
+    if (!cliente) throw new Error('Cliente não encontrado ou inativo.');
+    const limiteAnterior = arredondar(Number(cliente.limiteCredito));
+    // Evita sobrescrever um limite que foi alterado após a seleção do cliente.
+    if (dados.limiteAnterior !== undefined && validarLimiteCreditoPdv(dados.limiteAnterior)!==limiteAnterior) throw new Error('O limite mudou desde a consulta. Pesquise o cliente novamente antes de alterar.');
+    if (limiteAnterior!==limiteCredito) {
+      const alteracao=await run('UPDATE clientes SET limite_credito=?,atualizado_em=CURRENT_TIMESTAMP WHERE id=? AND ativo=1 AND COALESCE(limite_credito,0)=?',[limiteCredito,clienteId,limiteAnterior]);
+      if(alteracao.changes!==1) throw new Error('O limite mudou desde a consulta. Pesquise o cliente novamente.');
+      await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','ALTERACAO_LIMITE_CLIENTE','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({clienteId,cliente:cliente.nome,limiteAnterior,limiteCredito,operador,lojaId})]);
+    }
+    const credito = await obterCreditoClientePrazo(clienteId);
+    const saldoLocal = await get<any>("SELECT COALESCE(SUM(cr.saldo),0) AS saldo FROM contas_receber cr JOIN vendas v ON v.id=cr.venda_id WHERE cr.cliente_id=? AND v.loja_id=? AND cr.status<>'PAGO'",[clienteId,lojaId]);
+    return {id:clienteId,nome:cliente.nome,cpf:cliente.cpf,telefone:cliente.telefone,limiteCredito:credito.limiteCredito,saldoDevedor:arredondar(Number(saldoLocal?.saldo||0)),saldoDevedorGlobal:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel};
   });
 }
 

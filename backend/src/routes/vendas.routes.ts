@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { consultarProdutoExterno } from '../services/consulta-ean.service';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
-import { buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, prepararHortifrutiPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
+import { buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, alterarLimiteClientePrazoPdv, prepararHortifrutiPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida } from '../services/acessos.service';
 import { exigirSessaoAberta, obterExecutorUsuario } from '../services/caixas.service';
 
@@ -73,6 +73,14 @@ router.post('/pdv/clientes-prazo', autorizarModulo('pdv'), async (req: RequestAu
     const executor=await obterExecutorUsuario(acesso);
     const cliente=await cadastrarClientePrazoPdv(lojaId,localId,req.body || {},acesso.id,executor.id,sessao.id,req.body?.operador);
     res.status(201).json({sucesso:true,cliente});
+  } catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
+});
+router.patch('/pdv/clientes-prazo/:id/limite', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{
+  try {
+    const {acesso,sessao,lojaId,localId}=await destinoPdv(req);
+    const executor=await obterExecutorUsuario(acesso);
+    const cliente=await alterarLimiteClientePrazoPdv(lojaId,localId,Number(req.params.id),req.body||{},acesso.id,executor.id,sessao.id,req.body?.operador);
+    res.json({sucesso:true,cliente});
   } catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.post('/pdv/ajustar-preco', autorizarModulo('pdv'), async (req: RequestAutenticada,res)=>{

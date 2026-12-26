@@ -409,6 +409,28 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.notEqual(semCpf.id,outroSemCpf.id);assert.equal(semCpf.cpf,null);assert.equal(semCpf.telefone,null);
     const adminSem=(await request('/api/clientes-prazo?lojaId=1',admin,'POST',{nome:'Cliente administrativo sem contato',lojaId:1},201)).cliente;
     assert.equal(adminSem.cpf,null);assert.equal(adminSem.telefone,null);
+    const rotaLimite = rotaCliente+'/'+adminSem.id+'/limite';
+    const limiteBody = {limiteCredito:'75,50',limiteAnterior:0,operador:'01 - MARCOS'};
+    for(const limiteCredito of [null,undefined,-1,1.234,1000000000,true,'abc','']) await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,limiteCredito},400);
+    await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,lojaId:store2},[400,403]);
+    const liberacao=(await request(rotaLimite,cashier.token,'PATCH',limiteBody)).cliente;
+    assert.equal(liberacao.limiteCredito,75.50);assert.equal(liberacao.limiteDisponivel,75.50);assert.equal(liberacao.saldoDevedorGlobal,0);
+    assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[adminSem.id])).limite_credito,75.5);
+    assert.equal(await get('SELECT id FROM contas_receber WHERE cliente_id=?',[adminSem.id]),undefined);
+    await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,limiteCredito:99},400); // valor anterior desatualizado
+    const atualizado = (await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,limiteAnterior:75.5,limiteCredito:35.25})).cliente;
+    assert.equal(atualizado.limiteCredito,35.25);
+    const eventosLimite=(await request('/api/caixas/'+aberta.id,admin)).limitesAlteradosHistorico.filter(c=>c.clienteId===adminSem.id);
+    assert.deepEqual(eventosLimite.map(c=>[c.limiteAnterior,c.limiteCredito,c.operador]),[[0,75.5,'01 - MARCOS'],[75.5,35.25,'01 - MARCOS']]);
+    assert.ok(eventosLimite.every(c=>c.data));
+    const foraMatriz = (await request('/api/clientes-prazo?lojaId='+store2,admin,'POST',{nome:'Cliente de outra unidade para teste',lojaId:store2},201)).cliente;
+    await request(rotaCliente+'/'+foraMatriz.id+'/limite',cashier.token,'PATCH',limiteBody,400);
+    await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'Operador Um'});
+    await request(rotaLimite,cashier.token,'PATCH',{limiteCredito:100,operador:'Operador Um'},400);
+    await request(rotaLimite,cashier.token,'PATCH',{limiteCredito:100,operador:'01 - MARCOS'},400);
+    assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[adminSem.id])).limite_credito,35.25);
+    await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'01 - MARCOS'});
+
     await request(rotaCliente,cashier.token,'POST',{...cadastro,cpf:'123'},400);
     await request(rotaCliente,cashier.token,'POST',{...cadastro,operador:'Falso'},400);
     await request(rotaCliente,cashier.token,'POST',{...cadastro,lojaId:store2},[400,403]);

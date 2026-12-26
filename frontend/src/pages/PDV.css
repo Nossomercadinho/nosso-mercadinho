@@ -1352,3 +1352,10 @@
 .pos-sales-history .pos-history-back { background:#166534; color:#fff; border-color:#166534; }
 .pos-history-error { color:#991b1b; font-weight:700; }
 @media(max-width:550px) { .pos .pos-history-button { font-size:14px; padding:7px 9px; } .pos-history-sale summary { gap:7px; padding:8px; } }
+
+/* Liberação de limite para o cliente selecionado. */
+.pos .pos-credit-edit { display:block; width:100%; min-height:40px; margin:6px 0; padding:7px 10px; border:2px solid #166534; border-radius:7px; background:#15803d; color:white; font-size:16px; font-weight:800; cursor:pointer; }
+.pos .pos-credit-edit:hover { background:#166534; }
+.pos .pos-credit-edit:disabled { opacity:.55; cursor:not-allowed; }
+.pos-credit-limit-summary { display:grid; gap:7px; padding:12px; border-radius:8px; background:#f0fdf4; color:#14532d; border:1px solid #86efac; font-size:17px; }
+.pos-credit-limit-summary > strong { font-size:20px; }
