@@ -922,7 +922,10 @@ export async function criarVenda(dados: CriarVendaPayload) {
       );
     }
 
-    if (vendaAPrazo && clienteId && !modoTeste) {
+    // As NOVAS vendas a prazo geram contas a receber reais inclusive durante
+    // a implantação assistida. Sem backfill, baixa de estoque ou faturamento.
+    const dividaRegistrada = Boolean(vendaAPrazo && clienteId);
+    if (vendaAPrazo && clienteId) {
       await run(
         `
           INSERT INTO contas_receber (
@@ -954,7 +957,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
         dados.executorId,
         dados.usuarioId,
         venda.lastID,
-        modoTeste ? `Venda de teste sem baixa de estoque. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.` : vendaAPrazo
+        modoTeste ? `Venda de teste sem baixa de estoque.${dividaRegistrada ? ' Conta a receber real registrada.' : ''} Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.` : vendaAPrazo
           ? `Venda A PRAZO concluída no PDV. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.`
           : `Venda concluída no PDV. Total: R$ ${total.toFixed(2)}. Operador: ${dados.operador || 'login'}.`,
       ]
@@ -965,6 +968,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
       sucesso: true,
       vendaId: venda.lastID,
       modoTeste,
+      dividaRegistrada,
       criadoEm: registro?.criadoEm,
       operador: dados.operador || null,
       valorTotal: total,

@@ -197,8 +197,14 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const aut=(await request('/vendas-gestao/'+autorizada.vendaId,1)).autorizacaoCredito;
     assert.equal(aut.operador,'05 - ANA FLAVIA');assert.equal(aut.excesso,7.50);assert.ok(aut.data);
     assert.equal((await request('/caixas/'+opened.id,1)).vendasHistorico.find(v=>v.id===autorizada.vendaId).autorizacaoCredito.excesso,7.50);
-    assert.equal((await db.query('SELECT id FROM contas_receber WHERE venda_id=$1',[autorizada.vendaId])).rowCount,opened.modoTeste?0:1);
+    assert.equal(autorizada.dividaRegistrada,true);
+    assert.equal((await db.query('SELECT saldo FROM contas_receber WHERE venda_id=$1',[autorizada.vendaId])).rows[0].saldo,7.5);
+    const clienteEmAberto=(await request('/clientes-prazo/'+clientePdv.id,1)).cliente;
+    assert.equal(clienteEmAberto.saldoDevedorGlobal,7.5);assert.equal(clienteEmAberto.limiteDisponivel,0);
+    const linhaPrazo=(await request('/caixas/historico-vendas?data='+dia,1)).vendas.find(v=>v.id===autorizada.vendaId);
+    assert.equal(linhaPrazo.dividaRegistrada,true);assert.equal(linhaPrazo.modoTeste,opened.modoTeste);
     await request('/vendas-gestao/'+autorizada.vendaId+'/cancelar',1,'POST',{motivo:'Cancelar crédito de teste'});
+    assert.equal((await db.query('SELECT id FROM contas_receber WHERE venda_id=$1',[autorizada.vendaId])).rowCount,0);
 
     const antes=(await request('/vendas/pdv/produto/7899871230001',1)).produto;
     assert.equal(antes.precoVenda,0);

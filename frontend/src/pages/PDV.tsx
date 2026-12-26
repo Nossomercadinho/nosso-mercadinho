@@ -206,12 +206,44 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     typeof window !== "undefined" ? window.innerWidth <= 900 : false,
   );
 
+  const [compactarCarrinho,setCompactarCarrinho] = useState(()=>typeof window !== "undefined" && window.innerWidth>900 && window.innerHeight>=480);
+  const [listaCarrinho,setListaCarrinho] = useState<HTMLDivElement|null>(null);
+  const [capacidadeCarrinho,setCapacidadeCarrinho] = useState(6);
+  const [paginaCarrinho,setPaginaCarrinho] = useState<number|null>(null);
+  const quantidadeAnteriorCarrinho = useRef(0);
+
   useEffect(() => {
-    const atualizarMobile = () => setMobile(window.innerWidth <= 900);
+    const atualizarMobile = () => {
+      setMobile(window.innerWidth <= 900);
+      setCompactarCarrinho(window.innerWidth > 900 && window.innerHeight>=480);
+    };
     atualizarMobile();
     window.addEventListener("resize", atualizarMobile);
     return () => window.removeEventListener("resize", atualizarMobile);
   }, []);
+
+  // Mede a área real do carrinho: todas as linhas que cabem ficam na tela
+  // e compras maiores são paginadas, sem ocultar itens em uma barra de rolagem.
+  useEffect(()=>{
+    if(!compactarCarrinho || !listaCarrinho)return;
+    const medir=()=>{
+      const alturaLinha=Number.parseFloat(getComputedStyle(listaCarrinho).getPropertyValue('--pos-cart-row-height'))||46;
+      if(listaCarrinho.clientHeight>0) setCapacidadeCarrinho(Math.max(1,Math.floor(listaCarrinho.clientHeight/alturaLinha)));
+    };
+    medir();
+    const observer = new ResizeObserver(medir);
+    observer.observe(listaCarrinho);
+    return ()=>observer.disconnect();
+  },[compactarCarrinho,listaCarrinho]);
+
+  useEffect(()=>{
+    if(itens.length>quantidadeAnteriorCarrinho.current || !itens.length)setPaginaCarrinho(null);
+    quantidadeAnteriorCarrinho.current=itens.length;
+  },[itens.length]);
+  const paginasCarrinho=compactarCarrinho ? Math.max(1,Math.ceil(itens.length/capacidadeCarrinho)) : 1;
+  const paginaVisivelCarrinho=Math.min(paginaCarrinho??paginasCarrinho,paginasCarrinho);
+  const inicioCarrinho=compactarCarrinho?(paginaVisivelCarrinho-1)*capacidadeCarrinho:0;
+  const itensVisiveisCarrinho=compactarCarrinho?itens.slice(inicioCarrinho,inicioCarrinho+capacidadeCarrinho):itens;
 
   const localSelecionado = useMemo(
     () => locais.find((local) => String(local.id) === String(localId)) || null,
@@ -794,7 +826,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       setMensagem(
         `${dados.modoTeste ? "Venda de teste" : "Venda"} #${dados.vendaId} concluída com sucesso — ${moeda(
           numero(dados.valorTotal ?? total),
-        )}${horarioVenda}.`,
+        )}${horarioVenda}.${dados.dividaRegistrada ? " Dívida registrada no cadastro do cliente." : ""}`,
       );
       setItens([]);
       setObservacaoVenda('');
@@ -1248,6 +1280,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               <h2>
                 Itens da venda <span>{itens.length}</span>
               </h2>
+              {compactarCarrinho && paginasCarrinho>1 && <div className="pos-cart-pages" aria-label="Páginas dos produtos"><button type="button" aria-label="Página anterior dos produtos" disabled={paginaVisivelCarrinho<=1} onClick={()=>setPaginaCarrinho(paginaVisivelCarrinho-1)}>‹</button><span>{inicioCarrinho+1}–{Math.min(inicioCarrinho+capacidadeCarrinho,itens.length)} de {itens.length}</span><button type="button" aria-label="Próxima página dos produtos" disabled={paginaVisivelCarrinho>=paginasCarrinho} onClick={()=>setPaginaCarrinho(paginaVisivelCarrinho+1)}>›</button></div>}
               <button
                 type="button"
                 className="pos-clear"
@@ -1275,21 +1308,21 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                 </span>
               </div>
             ) : (
-              <div className="pos-cart-items">
-                {itens.map((item, index) => (
+              <div className={'pos-cart-items'+(compactarCarrinho?' pos-cart-compact':'')} ref={setListaCarrinho}>
+                {itensVisiveisCarrinho.map((item, index) => (
                   <article className="pos-cart-item" key={item.produtoId}>
                     <span className="pos-item-number">
-                      {String(index + 1).padStart(2, "0")}
+                      {String(inicioCarrinho + index + 1).padStart(2, "0")}
                     </span>
                     <div className="pos-item-description">
                       <FotoProdutoPdv src={item.foto} />
                       <div className="pos-item-text">
-                      <strong>{item.nome}</strong>
-                      <small>
-                        {item.precoVariavel ? "Valor total informado na venda" : <>{/^990\d{16}$/.test(item.ean) ? "Código interno" : item.ean} · {item.quantidade > item.quantidadeDisponivel && <strong style={{color:'#b45309'}}>Estoque insuficiente · </strong>}{moeda(item.precoUnitario)} /{" "}
+                      <strong title={item.nome}>{item.nome}</strong>
+                      <small title={item.ean}>
+                        {item.precoVariavel ? "Valor total informado na venda" : <><span className="pos-item-code">{/^990\d{16}$/.test(item.ean) ? "Código interno" : item.ean} · </span>{item.quantidade > item.quantidadeDisponivel && <span className="pos-item-stock-warning">Estoque insuficiente · </span>}{moeda(item.precoUnitario)} /{" "}
                         {item.unidadeMedida || "un."}</>}
                       </small>
-                      {item.precoVariavel ? <button type="button" className="pos-adjust-price" disabled={finalizando} onClick={()=>abrirHorti(item.ean,true)}>Alterar valor</button> : sessao.matriz && <button type="button" className={`pos-adjust-price${item.ajustePrecoId ? ' adjusted' : ''}`} disabled={finalizando} aria-label={'Ajustar preço de '+item.nome} onClick={()=>abrirAjustePreco(item)}>{item.ajustePrecoId ? 'Preço atualizado' : 'Ajustar preço'}</button>}
+                      {item.precoVariavel ? <button type="button" className="pos-adjust-price" disabled={finalizando} aria-label={'Alterar valor de '+item.nome} onClick={()=>abrirHorti(item.ean,true)}>{compactarCarrinho?'Valor':'Alterar valor'}</button> : sessao.matriz && <button type="button" className={`pos-adjust-price${item.ajustePrecoId ? ' adjusted' : ''}`} disabled={finalizando} aria-label={'Ajustar preço de '+item.nome} onClick={()=>abrirAjustePreco(item)}>{compactarCarrinho?(item.ajustePrecoId?'Preço ✓':'Preço'):(item.ajustePrecoId ? 'Preço atualizado' : 'Ajustar preço')}</button>}
                       </div>
                     </div>
                     <div className="pos-quantity">

@@ -303,6 +303,7 @@ export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown =
     COALESCE(SUM(CASE WHEN v.status='CONCLUIDA' AND (${teste}) THEN v.valor_total ELSE 0 END),0) AS testeTotal ${base}`, params);
   const vendas = await all<any>(`SELECT v.id,v.status,v.valor_total AS total,v.criado_em AS data,v.observacao,v.caixa_sessao_id AS caixaId,
     CASE WHEN ${teste} THEN 1 ELSE 0 END AS modoTeste,
+    CASE WHEN EXISTS(SELECT 1 FROM contas_receber cr WHERE cr.venda_id=v.id) THEN 1 ELSE 0 END AS dividaRegistrada,
     (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria
     ${base} ORDER BY REPLACE(v.criado_em,' ','T') DESC,v.id DESC LIMIT ? OFFSET ?`, [...params, limite, (numeroPagina-1)*limite]);
   const quantidade = Number(resumo?.quantidade || 0);
@@ -312,7 +313,7 @@ export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown =
   const marcas = vendaIds.map(()=>'?').join(',');
   const itens = await all<any>(`SELECT venda_id AS vendaId,id,descricao,quantidade,preco_unitario AS precoUnitario,subtotal FROM venda_itens WHERE venda_id IN (${marcas}) ORDER BY id`, vendaIds);
   const pagamentos = await all<any>(`SELECT venda_id AS vendaId,id,forma_pagamento AS formaPagamento,valor FROM venda_pagamentos WHERE venda_id IN (${marcas}) ORDER BY id`, vendaIds);
-  return {...resposta, vendas: vendas.map(({operadorAuditoria,...v})=>({...v, modoTeste: Number(v.modoTeste)===1,
+  return {...resposta, vendas: vendas.map(({operadorAuditoria,...v})=>({...v, modoTeste: Number(v.modoTeste)===1, dividaRegistrada:Number(v.dividaRegistrada)===1,
     operador: operadorVendaAuditada(operadorAuditoria), itens: itens.filter(i=>Number(i.vendaId)===Number(v.id)),
     pagamentos: pagamentos.filter(p=>Number(p.vendaId)===Number(v.id))}))};
 }

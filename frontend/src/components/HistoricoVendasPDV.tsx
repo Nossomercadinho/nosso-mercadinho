@@ -4,7 +4,7 @@ import { caixaRequest } from './CaixaLifecycle';
 
 type Item = {id:number; descricao:string; quantidade:number; precoUnitario:number; subtotal:number};
 type Pagamento = {id:number; formaPagamento:string; valor:number};
-type Venda = {id:number; status:string; data:string; total:number; operador:string|null; caixaId:number; modoTeste:boolean; observacao:string|null; itens:Item[]; pagamentos:Pagamento[]};
+type Venda = {id:number; status:string; data:string; total:number; operador:string|null; caixaId:number; modoTeste:boolean; dividaRegistrada?:boolean; observacao:string|null; itens:Item[]; pagamentos:Pagamento[]};
 type Historico = {data:string; pagina:number; quantidade:number; totalPaginas:number; realTotal:number; testeTotal:number; vendas:Venda[]};
 const moeda = (valor:number) => Number(valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const hojePdv = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
@@ -45,7 +45,7 @@ export default function HistoricoVendasPDV({close}:{close:()=>void}) {
       {historico && <>
         <div className="pos-history-totals">
           <div><span>Vendas reais</span><strong>{moeda(historico.realTotal)}</strong></div>
-          <div><span>Vendas de teste (não contabilizadas)</span><strong>{moeda(historico.testeTotal)}</strong></div>
+          <div><span>Vendas de teste (fora do faturamento)</span><strong>{moeda(historico.testeTotal)}</strong></div>
           <div><span>Registros no dia</span><strong>{historico.quantidade}</strong></div>
         </div>
         {!historico.vendas.length && <p>Nenhuma venda nesta página para a data escolhida.</p>}
@@ -53,7 +53,7 @@ export default function HistoricoVendasPDV({close}:{close:()=>void}) {
           {historico.vendas.map(v=><details key={v.id} className="pos-history-sale">
             <summary>
               <div><strong>Venda #{v.id}</strong><span>{horarioVenda(v.data)} · Caixa #{v.caixaId}</span><span>{v.operador || 'Operador não registrado'}</span></div>
-              <div><strong>{moeda(v.total)}</strong><span>{v.pagamentos.map(p=>forma(p.formaPagamento)).join(' + ') || 'Sem pagamento'}</span><span className="pos-history-tags">{v.modoTeste && <b>Teste</b>}<b className={v.status==='CONCLUIDA'?'concluida':'cancelada'}>{v.status==='CONCLUIDA'?'Concluída':v.status==='CANCELADA'?'Cancelada':v.status}</b></span></div>
+              <div><strong>{moeda(v.total)}</strong><span>{v.pagamentos.map(p=>forma(p.formaPagamento)).join(' + ') || 'Sem pagamento'}</span><span className="pos-history-tags">{v.modoTeste && <b>Teste</b>}{v.modoTeste && v.dividaRegistrada && <b className="concluida">Dívida real</b>}<b className={v.status==='CONCLUIDA'?'concluida':'cancelada'}>{v.status==='CONCLUIDA'?'Concluída':v.status==='CANCELADA'?'Cancelada':v.status}</b></span></div>
             </summary>
             <div className="pos-history-detail">
               <h3>Produtos</h3>

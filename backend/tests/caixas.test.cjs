@@ -293,7 +293,19 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const cliente=await run("INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES ('Cliente fictício','12345678901','41999999999',100)");
     await run('INSERT INTO clientes_lojas(cliente_id,loja_id) VALUES (?,1)',[cliente]);
     const prazo=await request('/api/vendas',cashier.token,'POST',{...sale(1,'A_PRAZO'),cliente:{id:cliente}},201);
-    assert.equal(Boolean(await get('SELECT id FROM contas_receber WHERE venda_id=?',[prazo.vendaId])),!nova.modoTeste);
+    assert.equal(prazo.dividaRegistrada,true);
+    const contaPrazo=await get('SELECT id,saldo FROM contas_receber WHERE venda_id=?',[prazo.vendaId]);
+    assert.equal(contaPrazo.saldo,10);
+    const clientePrazoAtualizado=(await request('/api/clientes-prazo?q=12345678901',cashier.token)).clientes.find(c=>c.id===cliente);
+    assert.equal(clientePrazoAtualizado.saldoDevedorGlobal,10);
+    assert.equal(clientePrazoAtualizado.limiteDisponivel,90);
+    const historic=(await request('/api/caixas/historico-vendas?data='+nova.diaOperacional,cashier.token)).vendas.find(v=>v.id===prazo.vendaId);
+    assert.equal(historic.dividaRegistrada,true);
+    assert.equal(historic.modoTeste,nova.modoTeste);
+    // Simula um registro anterior à mudança: nenhuma conta deve ser criada retroativamente.
+    const anterior=await run("INSERT INTO vendas(loja_id,local_id,usuario_id,caixa_sessao_id,status,valor_total,cliente_id) VALUES (1,1,?,?,'CANCELADA',15,?)",[cashier.id,nova.id,cliente]);
+    await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES (?,'A_PRAZO',15)",[anterior]);
+    assert.equal(await get('SELECT id FROM contas_receber WHERE venda_id=?',[anterior]),undefined);
     const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{valorContado:5,operador:'Operador Um',conferidos:{DEBITO_LARANJA:4,CREDITO_AMARELA:6}});
     const fd=novoFechamento.fechamentoDiario;
     if (nova.modoTeste) {
@@ -447,7 +459,9 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'Operador Um'});
     await request('/api/vendas',cashier.token,'POST',{...saleM(1,'A_PRAZO'),operador:'Operador Um',cliente:{id:cliente.id},autorizarExcessoCredito:true},400);
     const dentro=await request('/api/vendas',cashier.token,'POST',{...saleM(1,'A_PRAZO'),operador:'Operador Um',cliente:{id:liberado.id}},201);
-    await request('/api/vendas',cashier.token,'POST',{...saleM(3,'A_PRAZO'),operador:'Operador Um',cliente:{id:liberado.id}},400);
+    const saldoDepoisPrimeira=(await request('/api/clientes-prazo?q='+encodeURIComponent(liberado.nome),cashier.token)).clientes.find(c=>c.id===liberado.id);
+    assert.equal(saldoDepoisPrimeira.saldoDevedorGlobal,10);assert.equal(saldoDepoisPrimeira.limiteDisponivel,15.5);
+    await request('/api/vendas',cashier.token,'POST',{...saleM(2,'A_PRAZO'),operador:'Operador Um',cliente:{id:liberado.id}},400);
     await request('/api/vendas-gestao/'+dentro.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar venda dentro do limite de teste'});
     await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'01 - MARCOS'});
     const autorizada=await request('/api/vendas',cashier.token,'POST',{...saleM(1,'A_PRAZO'),cliente:{id:cliente.id},autorizarExcessoCredito:true},201);
@@ -458,8 +472,10 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.ok(detCredito.autorizacaoCredito.data);
     const histCredito=(await request('/api/caixas/'+aberta.id,admin)).vendasHistorico.find(v=>v.id===autorizada.vendaId);
     assert.equal(histCredito.autorizacaoCredito.operador,'01 - MARCOS');
-    assert.equal(Boolean(await get('SELECT id FROM contas_receber WHERE venda_id=?',[autorizada.vendaId])),!aberta.modoTeste);
+    assert.equal(autorizada.dividaRegistrada,true);
+    assert.equal((await get('SELECT saldo FROM contas_receber WHERE venda_id=?',[autorizada.vendaId])).saldo,autorizada.valorTotal);
     await request('/api/vendas-gestao/'+autorizada.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar autorização de teste'});
+    assert.equal(await get('SELECT id FROM contas_receber WHERE venda_id=?',[autorizada.vendaId]),undefined);
 
     const hortiBody={ean:'9910000000000000004',operador:'01 - MARCOS'};
     const horti=(await request('/api/vendas/pdv/hortifruti',cashier.token,'POST',hortiBody)).produto;
