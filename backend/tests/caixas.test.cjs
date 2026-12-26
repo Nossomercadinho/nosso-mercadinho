@@ -128,6 +128,18 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.equal((await request('/api/vendas/pdv/pesquisar?q=7890', supervisor.token)).produtos.length, 2);
     assert.equal((await request('/api/vendas/pdv/produto/7890000000001', supervisor.token)).produto.precoVenda, 15);
     assert.equal((await request('/api/vendas/pdv/produto/789000000000', cashier.token)).produto.id,0);
+    // Consulta de nomenclatura: não cria produto, não importa preço, não vê notas da filial.
+    const codigoNota='7891234567845', codigoFabricante='7897200607695';
+    const notaMatriz=await run("INSERT INTO notas_entrada (empresa_id,loja_id,local_estoque_id,chave_nfe,status) VALUES (1,1,1,?,'EFETIVADA')",['5'.repeat(44)]);
+    const notaFilial=await run("INSERT INTO notas_entrada (empresa_id,loja_id,local_estoque_id,chave_nfe,status) VALUES (1,?,?,?,'EFETIVADA')",[store2,local2,'6'.repeat(44)]);
+    await run('INSERT INTO notas_entrada_itens(nota_entrada_id,ean,descricao,valor_unitario) VALUES (?,?,?,?)',[notaMatriz,codigoNota,'Produto NF Matriz 200 g',39.99]);
+    await run('INSERT INTO notas_entrada_itens(nota_entrada_id,ean,descricao) VALUES (?,?,?)',[notaFilial,codigoNota,'Produto NF filial errado']);
+    const nf=await request('/api/vendas/pdv/consulta-ean/'+codigoNota,cashier.token);
+    assert.deepEqual(nf,{sucesso:true,nome:'Produto NF Matriz 200 g',origem:'Nota fiscal de entrada da Matriz'});
+    const fabricante=await request('/api/vendas/pdv/consulta-ean/'+codigoFabricante,cashier.token);
+    assert.deepEqual(fabricante,{sucesso:true,nome:'Batata Palito Canção Tradicional 400 g',origem:'Catálogo oficial Canção Alimentos'});
+    assert.equal(await get('SELECT id FROM produtos WHERE ean IN (?,?)',[codigoNota,codigoFabricante]),undefined);
+    assert.equal((await request('/api/vendas/pdv/consulta-ean/7890000000001',cashier.token)).origem,'catalogo');
     await request(`/api/vendas/pdv/pesquisar?q=7890&lojaId=${store2}&localId=${local2}`, cashier.token, 'GET', undefined, [400,403]);
   });
   let cashSaleId;

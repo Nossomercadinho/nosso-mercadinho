@@ -341,6 +341,20 @@ async function obterCreditoClientePrazo(clienteId: number) {
   return { cliente, limiteCredito, saldoDevedor, limiteDisponivel };
 }
 
+// Apenas nomenclatura de notas já efetivadas da própria Matriz; sem custo ou preço.
+export async function sugerirNomeNotaPdv(ean:string,lojaId:number):Promise<string|null> {
+  if(!/^(?:\d{8}|\d{12,14})$/.test(ean))return null;
+  const item=await get<{descricao:string}>(
+    `SELECT i.descricao FROM notas_entrada_itens i
+     JOIN notas_entrada n ON n.id=i.nota_entrada_id
+     WHERE n.loja_id=? AND n.status='EFETIVADA' AND i.ean=?
+       AND TRIM(i.descricao)<>''
+     ORDER BY n.data_emissao DESC NULLS LAST, n.id DESC, i.id DESC LIMIT 1`,
+    [lojaId,ean]
+  );
+  return item?.descricao?.trim().replace(/\s+/g,' ').slice(0,200)||null;
+}
+
 export async function buscarProdutoPdv(termo: string, lojaId: number, localId: number) {
   const busca = String(termo || '').trim();
   if (!busca) throw new Error('Informe o código de barras ou nome do produto.');

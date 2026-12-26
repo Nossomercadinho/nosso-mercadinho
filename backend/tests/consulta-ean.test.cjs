@@ -32,3 +32,47 @@ test('redirecionamento oficial para produtos de higiene e fallback com EAN exato
   const incorreto=await consultarProdutoExterno(ean,async url=>url.hostname==='world.openfoodfacts.org'?{ok:false,status:404}:{ok:true,json:async()=>({items:[{ean:'7890000000000',title:'Errado'}]})});
   assert.equal(incorreto,null);
 });
+
+test('referência do fabricante identifica o EAN informado no caixa, sem depender da rede',async()=>{
+  const {consultarProdutoExterno}=require('../dist/services/consulta-ean.service');
+  const consulta=async()=>{throw Error('A referência confirmada não precisa de rede');};
+  const esperado={nome:'Batata Palito Canção Tradicional 400 g',origem:'Catálogo oficial Canção Alimentos'};
+  assert.deepEqual(await consultarProdutoExterno('7897200607695',consulta),esperado);
+  assert.deepEqual(await consultarProdutoExterno('07897200607695',consulta),esperado);
+});
+
+test('consulta direta bases especializadas e inclui marca e tamanho quando ausentes',async()=>{
+  const {consultarProdutoExterno}=require('../dist/services/consulta-ean.service');
+  const ean='7891234567890';
+  const r=await consultarProdutoExterno(ean,async url=>url.hostname==='world.openpetfoodfacts.org'
+    ?{ok:true,json:async()=>({status:1,code:ean,product:{product_name_pt:'Ração adultos',brands:'Marca Teste',quantity:'1 kg'}})}
+    :{ok:false,status:404});
+  assert.deepEqual(r,{nome:'Ração adultos Marca Teste 1 kg',origem:'Open Pet Food Facts'});
+});
+
+test('Cosmos opcional usa credenciais apenas no servidor e aceita apenas código correspondente',async()=>{
+  const {consultarProdutoExterno}=require('../dist/services/consulta-ean.service');
+  const token=process.env.COSMOS_API_TOKEN,agent=process.env.COSMOS_API_USER_AGENT;
+  try{
+    process.env.COSMOS_API_TOKEN='credencial-de-teste';
+    process.env.COSMOS_API_USER_AGENT='agente-de-teste';
+    const ean='7891234567890';
+    const r=await consultarProdutoExterno(ean,async (url,opts)=>{
+      assert.equal(url.hostname,'api.cosmos.bluesoft.com.br');
+      assert.equal(url.pathname,'/gtins/'+ean+'.json');
+      assert.equal(opts.headers['X-Cosmos-Token'],'credencial-de-teste');
+      assert.equal(opts.headers['User-Agent'],'agente-de-teste');
+      assert.equal(opts.redirect,'error');
+      return {ok:true,json:async()=>({gtin:Number(ean),description:'Produto brasileiro',price:100})};
+    });
+    assert.deepEqual(r,{nome:'Produto brasileiro',origem:'Bluesoft Cosmos'});
+    const errado=await consultarProdutoExterno(ean,async(url,opts)=>{
+      if(url.hostname==='api.cosmos.bluesoft.com.br')return {ok:true,json:async()=>({gtin:7890000000000,description:'Errado'})};
+      assert.equal(opts.headers['X-Cosmos-Token'],undefined);
+      return {ok:false,status:404};
+    });
+    assert.equal(errado,null);
+  }finally{
+    for(const [k,v] of [['COSMOS_API_TOKEN',token],['COSMOS_API_USER_AGENT',agent]])v===undefined?delete process.env[k]:process.env[k]=v;
+  }
+});

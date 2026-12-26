@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { consultarProdutoExterno } from '../services/consulta-ean.service';
 import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middleware';
-import { buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, alterarLimiteClientePrazoPdv, prepararHortifrutiPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
+import { sugerirNomeNotaPdv, buscarProdutoPdv, cadastrarPrecoPdv, ajustarPrecoMatrizPdv, cadastrarClientePrazoPdv, alterarLimiteClientePrazoPdv, prepararHortifrutiPdv, pesquisarProdutosPdv, buscarVendaPorId, criarVenda, listarLocaisPdv } from '../services/vendas.service';
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida } from '../services/acessos.service';
 import { exigirSessaoAberta, obterExecutorUsuario } from '../services/caixas.service';
 
@@ -49,6 +49,8 @@ router.get('/pdv/consulta-ean/:ean', autorizarModulo('pdv'), async (req: Request
     if (!sessao.matriz || !/^\d{1,20}$/.test(ean)) throw new Error('Consulta disponível para o caixa da Matriz.');
     const produto = await buscarProdutoPdv(ean, lojaId, localId);
     if (produto.id) return res.json({ sucesso: true, nome: produto.nome, origem: 'catalogo' });
+    const nomeNota = await sugerirNomeNotaPdv(ean,lojaId);
+    if(nomeNota) return res.json({sucesso:true,nome:nomeNota,origem:'Nota fiscal de entrada da Matriz'});
     const sugestao = await consultarProdutoExterno(ean);
     res.json({ sucesso: true, nome:sugestao?.nome ?? null, origem:sugestao?.origem ?? null });
   } catch(e: any) { res.status(400).json({ sucesso: false, erro: e.message }); }

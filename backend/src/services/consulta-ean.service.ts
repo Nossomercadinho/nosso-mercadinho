@@ -2,13 +2,29 @@
 type Sugestao = {nome:string;origem:string};
 const fatos:Record<string,string>={'world.openfoodfacts.org':'Open Food Facts','world.openbeautyfacts.org':'Open Beauty Facts','world.openproductsfacts.org':'Open Products Facts','world.openpetfoodfacts.org':'Open Pet Food Facts'};
 const headers={'User-Agent':'NossoMercadinho/1.1 (https://nosso-mercadinho-33tb.vercel.app)',Accept:'application/json'};
+// Referências individuais confirmadas no catálogo oficial do fabricante.
+// São sugestões de nomenclatura, nunca cadastros automáticos ou preços.
+const referenciasVerificadas:Record<string,Sugestao>={
+  '7897200607695':{nome:'Batata Palito Canção Tradicional 400 g',origem:'Catálogo oficial Canção Alimentos'},
+};
+// Fonte: https://cancaoalimentos.com.br/produto/23/batatas-palito-cancao-tradicional
 const cache=new Map<string,{valor:Sugestao;expira:number}>();
 let proximaUpc=0, chamadasUpc=0, diaUpc='';
+let proximaCosmos=0;
 const normalizar=(v:unknown)=>String(v??'').replace(/^0+/,'');
 const texto=(v:unknown)=>typeof v==='string' ? v.trim().replace(/\s+/g,' ').slice(0,200) : '';
-async function consultarFatos(ean:string,requisitar:typeof fetch):Promise<Sugestao|null> {
+const comparavel=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function nomeFatos(p:any):string {
+  const nome=[p.product_name_pt,p.product_name,p.generic_name_pt,p.generic_name].map(texto).find(Boolean);
+  if(!nome)return '';
+  const marca=texto(p.brands).split(',')[0].trim();
+  const quantidade=texto(p.quantity);
+  const complementos=[marca,quantidade].filter(v=>comparavel(v) && !comparavel(nome).includes(comparavel(v)));
+  return texto([nome,...complementos].join(' '));
+}
+async function consultarFatos(ean:string,requisitar:typeof fetch,host='world.openfoodfacts.org'):Promise<Sugestao|null> {
   try {
-    let url=new URL('https://world.openfoodfacts.org/api/v2/product/'+ean+'.json');
+    let url=new URL('https://'+host+'/api/v2/product/'+ean+'.json');
     const signal=AbortSignal.timeout(3500);
     for(let n=0;n<3;n++) {
       url.searchParams.set('fields','code,product_name_pt,product_name,generic_name_pt,generic_name,brands,quantity');
@@ -25,7 +41,7 @@ async function consultarFatos(ean:string,requisitar:typeof fetch):Promise<Sugest
       if (!r.ok) return null;
       const d:any=await r.json(),p=d?.product;
       if(d.status!==1 || !p || ((d.code||p.code) && normalizar(d.code||p.code)!==normalizar(ean))) return null;
-      const nome=[p.product_name_pt,p.product_name,p.generic_name_pt,p.generic_name].map(texto).find(Boolean);
+      const nome=nomeFatos(p);
       return nome?{nome,origem:fatos[url.hostname]}:null;
     }
   } catch {}
@@ -51,14 +67,44 @@ async function consultarUpc(ean:string,requisitar:typeof fetch):Promise<Sugestao
     return nome?{nome,origem:'UPCitemdb'}:null;
   }catch{return null;}
 }
+// Integração opcional: configure ambas as credenciais no ambiente do servidor.
+async function consultarCosmos(ean:string,requisitar:typeof fetch):Promise<Sugestao|null> {
+  const token=process.env.COSMOS_API_TOKEN?.trim(), agente=process.env.COSMOS_API_USER_AGENT?.trim();
+  if(!token || !agente || (requisitar===fetch && Date.now()<proximaCosmos))return null;
+  try {
+    const url=new URL('https://api.cosmos.bluesoft.com.br/gtins/'+ean+'.json');
+    const r=await requisitar(url,{headers:{Accept:'application/json','User-Agent':agente,'X-Cosmos-Token':token},signal:AbortSignal.timeout(2800),redirect:'error'});
+    if(!r.ok){
+      if(requisitar===fetch && [401,403,429].includes(r.status))proximaCosmos=Date.now()+60*60*1000;
+      return null;
+    }
+    const d:any=await r.json();
+    const nome=texto(d?.description);
+    return nome && d?.gtin && normalizar(d.gtin)===normalizar(ean)?{nome,origem:'Bluesoft Cosmos'}:null;
+  }catch{return null;}
+}
 export async function consultarProdutoExterno(ean:string,requisitar=fetch):Promise<Sugestao|null> {
   if(!/^(?:\d{8}|\d{12,14})$/.test(ean))return null;
-  const anterior=cache.get(ean);
+  const chave=normalizar(ean);
+  const verificada=referenciasVerificadas[chave];
+  if(verificada)return verificada;
+  const anterior=cache.get(chave);
   if(requisitar===fetch && anterior && anterior.expira>Date.now())return anterior.valor;
-  const valor=await consultarFatos(ean,requisitar) || await consultarUpc(ean,requisitar);
+  let valor=await consultarCosmos(ean,requisitar) || await consultarFatos(ean,requisitar);
+  if(!valor){
+    // Nem todo produto é alimento. Alguns registros não redirecionam corretamente.
+    // Consultas em paralelo com prazo curto; priorizamos as bases especializadas.
+    const alternativas=await Promise.all([
+      consultarFatos(ean,requisitar,'world.openbeautyfacts.org'),
+      consultarFatos(ean,requisitar,'world.openproductsfacts.org'),
+      consultarFatos(ean,requisitar,'world.openpetfoodfacts.org'),
+      consultarUpc(ean,requisitar),
+    ]);
+    valor=alternativas.find(v=>v!==null)??null;
+  }
   if(valor && requisitar===fetch){
     if(cache.size>=500)cache.delete(cache.keys().next().value!);
-    cache.set(ean,{valor,expira:Date.now()+24*60*60*1000});
+    cache.set(chave,{valor,expira:Date.now()+24*60*60*1000});
   }
   return valor;
 }
