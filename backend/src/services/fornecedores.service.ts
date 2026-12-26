@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../domain/busca-texto';
 import { comBloqueioBanco } from './caixas.service';
 import db from '../database/database';
 import { escopoLojaSql } from './escopo-lojas.service';
@@ -87,8 +88,8 @@ export async function listarFornecedores(busca?: string, somenteAtivos = false) 
         WHERE fl_preferido.fornecedor_id=f.id AND ${escopoLojaSql('fl_preferido.loja_id')}
         ORDER BY CASE WHEN fl_preferido.ativo=1 THEN 0 ELSE 1 END,fl_preferido.loja_id LIMIT 1)
     ORDER BY f.razao_social COLLATE NOCASE`);
-    const termo = String(busca || '').trim().toLocaleLowerCase('pt-BR');
-    return rows.map(publico).filter(f => (!somenteAtivos || Number(f.ativo) === 1) && (!termo || [f.nome_fantasia, f.razao_social, f.cpf_cnpj, f.telefone, f.whatsapp, f.email, f.cidade].some(v => String(v || '').toLocaleLowerCase('pt-BR').includes(termo))));
+    const termo = normalizarBusca(busca);
+    return rows.map(publico).filter(f => (!somenteAtivos || Number(f.ativo) === 1) && (!termo || [f.nome_fantasia, f.razao_social, f.cpf_cnpj, f.telefone, f.whatsapp, f.email, f.cidade].some(v => normalizarBusca(v).includes(termo))));
 }
 export async function buscarFornecedorPorId(id: number) {
     await garantirVinculosCadastros();

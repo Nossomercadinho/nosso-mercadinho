@@ -1,3 +1,5 @@
+import { normalizarBusca } from '../domain/busca-texto';
+import { textoBuscaSql } from '../database/busca-texto-sql';
 import db from '../database/database';
 import { escopoLojaSql } from './escopo-lojas.service';
 import { garantirVinculosCadastros, cadastroVisivelSql, lojaCadastroAtual, vincularCadastroNaLoja, exigirCadastroNaLoja } from './cadastros-lojas.service';
@@ -127,7 +129,7 @@ export async function listarClientesPrazo(termo = '') {
   await garantirEstrutura();
 
   const q = String(termo || '').trim();
-  const like = `%${q}%`;
+  const like = `%${normalizarBusca(q)}%`;
   const digitos = somenteNumeros(q);
   const likeDigitos = `%${digitos}%`;
 
@@ -159,7 +161,7 @@ export async function listarClientesPrazo(termo = '') {
         AND ${cadastroVisivelSql('cliente','c.id')}
         AND (
           ? = ''
-          OR UPPER(c.nome) LIKE UPPER(?)
+          OR ${textoBuscaSql('c.nome')} LIKE ?
           OR (? <> '' AND (c.cpf LIKE ? OR c.telefone LIKE ?))
         )
       GROUP BY c.id

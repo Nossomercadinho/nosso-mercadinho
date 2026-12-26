@@ -1,3 +1,5 @@
+import { normalizarBusca } from '../domain/busca-texto';
+import { textoBuscaSql } from '../database/busca-texto-sql';
 import { randomInt } from 'node:crypto';
 import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAuditada, modoTestePdv, vendaTesteSql, hortifrutiPdv, podeCadastrarClientePdv } from '../domain/pdv-operacao';
 import db from '../database/database';
@@ -401,8 +403,8 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
           (? = 1 AND p.ean = ?)
           OR
           (? = 0 AND (
-            UPPER(p.nome) LIKE UPPER(?)
-            OR UPPER(COALESCE(p.marca, '')) LIKE UPPER(?)
+            ${textoBuscaSql('p.nome')} LIKE ?
+            OR ${textoBuscaSql('p.marca')} LIKE ?
             OR p.ean LIKE ?
           ))
         )
@@ -417,8 +419,8 @@ export async function buscarProdutoPdv(termo: string, lojaId: number, localId: n
       ehEan ? 1 : 0,
       busca,
       ehEan ? 1 : 0,
-      `%${busca}%`,
-      `%${busca}%`,
+      `%${normalizarBusca(busca)}%`,
+      `%${normalizarBusca(busca)}%`,
       `%${busca}%`,
       busca,
     ]
@@ -478,8 +480,8 @@ export async function pesquisarProdutosPdv(
        AND pl.ativo = 1
       WHERE p.ativo = 1
         AND (
-          UPPER(p.nome) LIKE UPPER(?)
-          OR UPPER(COALESCE(p.marca, '')) LIKE UPPER(?)
+          ${textoBuscaSql('p.nome')} LIKE ?
+          OR ${textoBuscaSql('p.marca')} LIKE ?
           OR p.ean LIKE ?
         )
       ORDER BY
@@ -490,8 +492,8 @@ export async function pesquisarProdutosPdv(
     [
       localId,
       lojaId,
-      `%${busca}%`,
-      `%${busca}%`,
+      `%${normalizarBusca(busca)}%`,
+      `%${normalizarBusca(busca)}%`,
       /^\d+$/.test(busca) ? `${busca}%` : `%${busca}%`,
       busca,
       max,

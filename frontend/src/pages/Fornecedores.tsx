@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import {useLoja} from '../contexts/LojaContext';
 import { apiFetch } from '../services/apiClient';
@@ -834,9 +835,7 @@ export default function Fornecedores() {
   const fornecedoresFiltrados =
     useMemo(() => {
       const termo =
-        busca
-          .trim()
-          .toLowerCase();
+        normalizarBusca(busca);
 
       return fornecedores.filter(
         (fornecedor) => {
@@ -860,7 +859,7 @@ export default function Fornecedores() {
             return true;
           }
 
-          const texto = [
+          const texto = normalizarBusca([
             fornecedor.nome_fantasia,
             fornecedor.razao_social,
             fornecedor.cpf_cnpj,
@@ -872,8 +871,7 @@ export default function Fornecedores() {
             fornecedor.estado,
           ]
             .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
+            .join(' '));
 
           return texto.includes(
             termo

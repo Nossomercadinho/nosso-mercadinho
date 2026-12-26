@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import { apiFetch } from '../services/apiClient';
 import { useEffect, useMemo, useState } from 'react';
@@ -78,7 +79,7 @@ export default function HistoricoCaixas() {
 
   const filtrados = useMemo(() => sessoes.filter((sessao) => {
     const dia = dataLocal(sessao.abertoEm);
-    return (!loja || String(sessao.lojaId) === loja) && (status === 'todos' || sessao.status === status) && (!de || dia >= de) && (!ate || dia <= ate) && `${sessao.usuarioNome} ${sessao.operador || ""} ${sessao.lojaNome} ${sessao.id}`.toLocaleLowerCase('pt-BR').includes(busca.trim().toLocaleLowerCase('pt-BR'));
+    return (!loja || String(sessao.lojaId) === loja) && (status === 'todos' || sessao.status === status) && (!de || dia >= de) && (!ate || dia <= ate) && normalizarBusca(`${sessao.usuarioNome} ${sessao.operador || ""} ${sessao.lojaNome} ${sessao.id}`).includes(normalizarBusca(busca));
   }).sort((a, b) => b.id - a.id), [sessoes, loja, status, busca, de, ate]);
   const ativos = sessoes.filter((sessao) => sessao.status === 'ABERTO').length;
   const filtrosAtivos = Number(status !== 'todos') + Number(Boolean(busca)) + Number(Boolean(de)) + Number(Boolean(ate));

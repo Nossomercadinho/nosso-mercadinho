@@ -161,6 +161,11 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     }
     const liberado=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Cliente PG com limite',operador:'05 - ANA FLAVIA',limiteCredito:175.35},201)).cliente;
     assert.equal(liberado.limiteCredito,175.35);assert.equal(liberado.limiteDisponivel,175.35);
+    const clienteAcento=(await request('/vendas/pdv/clientes-prazo',1,'POST',{nome:'Fábio José da Conceição',operador:'05 - ANA FLAVIA'},201)).cliente;
+    for (const termo of ['fabio','FÁBIO','jose','conceicao','fa\u0301bio']) {
+      const achado=(await request('/clientes-prazo?q='+encodeURIComponent(termo),1)).clientes.find(c=>c.id===clienteAcento.id);
+      assert.equal(achado.nome,'Fábio José da Conceição');
+    }
     assert.equal((await db.query('SELECT limite_credito FROM clientes WHERE id=$1',[liberado.id])).rows[0].limite_credito,175.35);
     assert.equal((await db.query('SELECT id FROM contas_receber WHERE cliente_id=$1',[liberado.id])).rowCount,0);
     const registroLimite=(await request('/caixas/'+opened.id,1)).limitesIniciaisHistorico.find(c=>c.clienteId===liberado.id);
@@ -218,6 +223,11 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     assert.match(manual.ean,/^990\d{16}$/);assert.equal(manual.precoVenda,12);
     assert.equal((await request('/vendas/pdv/produto/'+manual.ean,1)).produto.id,manual.id);
     assert.ok((await request('/vendas/pdv/pesquisar?q='+encodeURIComponent('Pão francês sem etiqueta PG'),1)).produtos.some(p=>p.id===manual.id));
+    for (const termo of ['pao frances sem etiqueta pg','PÃO FRANCÊS','pa\u0303o france\u0302s']) {
+      const q=encodeURIComponent(termo);
+      assert.ok((await request('/vendas/pdv/pesquisar?q='+q,1)).produtos.some(p=>p.id===manual.id));
+      assert.equal((await request('/vendas/pdv/produto/'+q,1)).produto.id,manual.id);
+    }
     await request('/vendas/pdv/cadastro-rapido',1,'POST',manualPayload,400);
     assert.equal((await db.query('SELECT COUNT(*)::integer AS total FROM produtos_lojas WHERE produto_id=$1',[manual.id])).rows[0].total,1);
     await request(`/caixas/${opened.id}/movimentar`,1,'POST',{tipo:'SANGRIA',valor:10,motivo:'Teste PostgreSQL',operador:'05 - ANA FLAVIA'});

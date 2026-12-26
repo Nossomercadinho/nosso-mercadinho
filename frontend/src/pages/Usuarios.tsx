@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import { apiFetch } from '../services/apiClient';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -56,8 +57,8 @@ export default function Usuarios() {
   }, []);
 
   const usuarios = useMemo(() => dados.usuarios.filter((usuario) => {
-    const texto = `${usuario.nome} ${usuario.email} ${usuario.papelNome}`.toLocaleLowerCase('pt-BR');
-    return texto.includes(busca.trim().toLocaleLowerCase('pt-BR')) && (status === 'todos' || Boolean(usuario.ativo) === (status === 'ativos'));
+    const texto = normalizarBusca(`${usuario.nome} ${usuario.email} ${usuario.papelNome}`);
+    return texto.includes(normalizarBusca(busca)) && (status === 'todos' || Boolean(usuario.ativo) === (status === 'ativos'));
   }), [dados.usuarios, busca, status]);
   const papelSelecionado = dados.papeis.find((papel) => String(papel.id) === usuarioForm?.papelId);
   const filtrosAtivos = Number(Boolean(busca)) + Number(status !== 'todos');

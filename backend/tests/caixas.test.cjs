@@ -125,6 +125,11 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.equal(list.produtos.find(p=>p.id===exclusive).precoVenda,0);
     assert.equal(list.produtos.find(p=>p.id===productId).precoVenda,10); assert.equal(list.produtos.find(p=>p.id===productId).quantidadeDisponivel,20);
     assert.equal((await request('/api/vendas/pdv/pesquisar?q=Caf', cashier.token)).produtos[0].id, productId);
+    for (const termo of ['cafe','CAFÉ','cafe\u0301']) {
+      const q=encodeURIComponent(termo);
+      assert.ok((await request('/api/vendas/pdv/pesquisar?q='+q,cashier.token)).produtos.some(p=>p.id===productId));
+      assert.equal((await request('/api/vendas/pdv/produto/'+q,cashier.token)).produto.id,productId);
+    }
     assert.equal((await request('/api/vendas/pdv/pesquisar?q=7890', supervisor.token)).produtos.length, 2);
     assert.equal((await request('/api/vendas/pdv/produto/7890000000001', supervisor.token)).produto.precoVenda, 15);
     assert.equal((await request('/api/vendas/pdv/produto/789000000000', cashier.token)).produto.id,0);
@@ -445,6 +450,11 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     assert.notEqual(semCpf.id,outroSemCpf.id);assert.equal(semCpf.cpf,null);assert.equal(semCpf.telefone,null);
     const adminSem=(await request('/api/clientes-prazo?lojaId=1',admin,'POST',{nome:'Cliente administrativo sem contato',lojaId:1},201)).cliente;
     assert.equal(adminSem.cpf,null);assert.equal(adminSem.telefone,null);
+    const clienteAcento=(await request(rotaCliente,cashier.token,'POST',{nome:'Fábio José da Conceição',operador:'01 - MARCOS'},201)).cliente;
+    for (const termo of ['fabio','FÁBIO','jose','conceicao','fa\u0301bio']) {
+      const achado=(await request('/api/clientes-prazo?q='+encodeURIComponent(termo),cashier.token)).clientes.find(c=>c.id===clienteAcento.id);
+      assert.equal(achado.nome,'Fábio José da Conceição');
+    }
     const rotaLimite = rotaCliente+'/'+adminSem.id+'/limite';
     const limiteBody = {limiteCredito:'75,50',limiteAnterior:0,operador:'01 - MARCOS'};
     for(const limiteCredito of [null,undefined,-1,1.234,1000000000,true,'abc','']) await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,limiteCredito},400);

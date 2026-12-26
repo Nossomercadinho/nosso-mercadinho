@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import { apiFetch } from '../services/apiClient';
 import ResponsiveFilters from '../components/ResponsiveFilters';
@@ -1121,16 +1122,16 @@ export default function Estoque({
   }, [estoque, lojaFiltro]);
 
   const estoqueFiltrado = useMemo(() => {
-    const termo = busca.toLowerCase().trim();
+    const termo = normalizarBusca(busca);
 
     return estoque.filter((item) => {
       const atendeBusca =
         !termo ||
-        item.produto?.toLowerCase().includes(termo) ||
+        normalizarBusca(item.produto).includes(termo) ||
         item.ean?.includes(termo) ||
-        item.marca?.toLowerCase().includes(termo) ||
-        item.loja?.toLowerCase().includes(termo) ||
-        item.local?.toLowerCase().includes(termo);
+        normalizarBusca(item.marca).includes(termo) ||
+        normalizarBusca(item.loja).includes(termo) ||
+        normalizarBusca(item.local).includes(termo);
 
       const atendeLoja = !lojaFiltro || item.loja_id === Number(lojaFiltro);
       const atendeLocal = !localFiltro || item.local_id === Number(localFiltro);
@@ -1180,12 +1181,12 @@ export default function Estoque({
   );
 
   const movimentacoesFiltradas = useMemo(() => {
-    const termo = buscaHistorico.toLowerCase().trim();
+    const termo = normalizarBusca(buscaHistorico);
 
     return movimentacoes.filter((movimentacao) => {
       const usuario = movimentacao.usuario_nome || 'Não identificado';
 
-      const textoGeral = [
+      const textoGeral = normalizarBusca([
         movimentacao.produto,
         movimentacao.ean,
         movimentacao.tipo,
@@ -1200,8 +1201,7 @@ export default function Estoque({
         movimentacao.justificativa,
       ]
         .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
+        .join(' '));
 
       const atendeBusca = !termo || textoGeral.includes(termo);
       const atendeTipo = !tipoHistorico || movimentacao.tipo === tipoHistorico;

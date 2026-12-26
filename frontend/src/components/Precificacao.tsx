@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import { useState } from 'react';
 import { calcularPrecificacao } from '../services/precificacao';
 import './Precificacao.css';
@@ -16,7 +17,7 @@ export default function Precificacao({ produtos, unidade, onAplicar }: { produto
   const [sim, setSim] = useState({ custo: '10', venda: '12.50', margem: '30', taxas: '6', despesas: '2', quantidade: '100', fixos: '0' });
   const campos = [['custo', 'Custo de aquisição (R$)'], ['venda', 'Preço atual (R$)'], ['margem', 'Margem bruta desejada (%)'], ['taxas', 'Taxas e impostos (%)'], ['despesas', 'Outras despesas variáveis (%)'], ['quantidade', 'Quantidade mensal estimada'], ['fixos', 'Custos fixos alocados (R$/mês)']] as const;
   const resultado = numero(sim.taxas) >= 0 && numero(sim.despesas) >= 0 ? calcularPrecificacao({ custo: numero(sim.custo), venda: numero(sim.venda), margem: numero(sim.margem), taxas: numero(sim.taxas) + numero(sim.despesas), quantidade: numero(sim.quantidade), fixos: numero(sim.fixos) }) : null;
-  const filtrados = produtos.filter(p => `${p.nome} ${p.ean} ${p.categoria}`.toLocaleLowerCase().includes(busca.toLocaleLowerCase()));
+  const filtrados = produtos.filter(p => normalizarBusca(`${p.nome} ${p.ean} ${p.categoria}`).includes(normalizarBusca(busca)));
   const paginas = Math.max(1, Math.ceil(filtrados.length / 20));
   const atual = Math.min(pagina, paginas - 1);
   return <section className="precificacao" aria-label="Calculadora de precificação">

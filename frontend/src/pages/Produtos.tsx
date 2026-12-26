@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
 import TabelaCustosSimples from '../components/TabelaCustosSimples';
 import Precificacao from '../components/Precificacao';
@@ -664,23 +665,19 @@ export default function Produtos() {
   const produtosFiltrados =
     useMemo(() => {
       const termo =
-        busca
-          .toLowerCase()
-          .trim();
+        normalizarBusca(busca);
 
       return produtosVisiveis.filter(
         (produto) => {
           const combinaBusca =
             !termo ||
-            produto.nome
-              ?.toLowerCase()
+            normalizarBusca(produto.nome)
               .includes(termo) ||
             produto.ean
               ?.includes(termo) ||
             produto.ncm
               ?.includes(termo) ||
-            produto.marca
-              ?.toLowerCase()
+            normalizarBusca(produto.marca)
               .includes(termo);
 
           const combinaCategoria =

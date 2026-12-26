@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import CustosImplantacao from '../features/implantacao/CustosImplantacao';
 import HistoricoFaturamento from '../features/faturamento/HistoricoFaturamento';
 import {useDadosCompartilhados} from '../hooks/useDadosCompartilhados';
@@ -1148,9 +1149,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
   const fornecedoresFiltrados =
     useMemo(() => {
       const texto =
-        fornecedorBusca
-          .toLowerCase()
-          .trim();
+        normalizarBusca(fornecedorBusca);
 
       if (!texto) {
         return fornecedores.slice(
@@ -1169,16 +1168,10 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
         .filter(
           (fornecedor) => {
             const razao =
-              String(
-                fornecedor.razao_social ||
-                ''
-              ).toLowerCase();
+              normalizarBusca(fornecedor.razao_social);
 
             const fantasia =
-              String(
-                fornecedor.nome_fantasia ||
-                ''
-              ).toLowerCase();
+              normalizarBusca(fornecedor.nome_fantasia);
 
             const documento =
               String(
@@ -1203,18 +1196,10 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
         )
         .sort((a, b) => {
           const nomeA =
-            String(
-              a.nome_fantasia ||
-              a.razao_social ||
-              ''
-            ).toLowerCase();
+            normalizarBusca(a.nome_fantasia || a.razao_social);
 
           const nomeB =
-            String(
-              b.nome_fantasia ||
-              b.razao_social ||
-              ''
-            ).toLowerCase();
+            normalizarBusca(b.nome_fantasia || b.razao_social);
 
           const aComeca =
             nomeA.startsWith(texto)

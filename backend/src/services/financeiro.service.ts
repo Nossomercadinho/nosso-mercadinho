@@ -1,3 +1,5 @@
+import { normalizarBusca } from '../domain/busca-texto';
+import { textoBuscaSql } from '../database/busca-texto-sql';
 import { comBloqueioBanco } from './caixas.service';
 import { exigirEdicaoNaOrigem } from './fechamento-financeiro.service';
 import { garantirEstruturaFechamento } from './fechamento-diario.service';
@@ -1264,24 +1266,24 @@ export async function listarLancamentosFinanceiros(
 
   if (filtros.busca) {
     const busca =
-      `%${filtros.busca.trim()}%`;
+      `%${normalizarBusca(filtros.busca)}%`;
 
     condicoes.push(`
       (
-        fl.descricao LIKE ?
+        ${textoBuscaSql('fl.descricao')} LIKE ?
         OR fl.numero_documento LIKE ?
-        OR f.razao_social LIKE ?
-        OR f.nome_fantasia LIKE ?
+        OR ${textoBuscaSql('f.razao_social')} LIKE ?
+        OR ${textoBuscaSql('f.nome_fantasia')} LIKE ?
         OR f.cpf_cnpj LIKE ?
       )
     `);
 
     parametros.push(
       busca,
+      `%${filtros.busca.trim()}%`,
       busca,
       busca,
-      busca,
-      busca
+      `%${filtros.busca.trim()}%`
     );
   }
 

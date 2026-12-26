@@ -1,3 +1,4 @@
+import { normalizarBusca } from '../services/buscaTexto';
 import { useEffect, useState } from 'react';
 import { useLoja } from '../contexts/LojaContext';
 import { apiFetch } from '../services/apiClient';
@@ -47,7 +48,7 @@ export default function PrecosPorUnidade({ onSalvo }: { onSalvo: () => void }) {
     } catch (e) { setMensagem(`${e instanceof Error ? e.message : 'Erro ao salvar.'}${gravados.length ? ` Já salvo em: ${gravados.join(', ')}.` : ''}`); }
     finally { setSalvando(null); }
   }
-  const filtrados = produtos.filter(p => `${p.nome} ${p.ean}`.toLowerCase().includes(busca.toLowerCase()));
+  const filtrados = produtos.filter(p => normalizarBusca(`${p.nome} ${p.ean}`).includes(normalizarBusca(busca)));
   const paginas = Math.max(1, Math.ceil(filtrados.length / 20)), atual = Math.min(pagina, paginas - 1);
   return <section className="precificacao" aria-label="Preços separados da Matriz e Mercadinhos"><h2>Preço de venda · Matriz e Mercadinhos</h2>
     <p>O mesmo produto tem preços independentes por unidade. Altere os campos desejados e salve a linha. Custos e quantidades de estoque são preservados.</p>
