@@ -1454,3 +1454,6 @@
   .pos .pos-cart-compact .pos-line-total {font-size:20px}
 }
 .pos .pos-scanner-field:focus-within {border-color:#166534;box-shadow:0 0 0 3px #bbf7d0}
+
+/* O cursor de digitação tem contraste alto mesmo com o monitor do caixa. */
+.pos .pos-scanner-field input { caret-color: #075e32; }
