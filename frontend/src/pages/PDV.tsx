@@ -1101,7 +1101,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                     type="button"
                     onClick={() => selecionarClientePrazo(cliente)}
                   >
-                    <strong>{cliente.nome}</strong>
+                    <strong className="pos-credit-name">{cliente.nome}{numero(cliente.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong>
                     <small>Em aberto: {moeda(cliente.saldoDevedorGlobal ?? cliente.saldoDevedor)} · Limite: {moeda(cliente.limiteCredito)} · Disponível: {moeda(cliente.limiteDisponivel)}</small>
                   </button>
                 ))}
@@ -1109,10 +1109,10 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             )}
             {clienteSelecionado && (
               <div className="pos-credit-selected">
-                <strong>{clienteSelecionado.nome}</strong>
+                <strong className="pos-credit-name">{clienteSelecionado.nome}{numero(clienteSelecionado.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong>
                 {sessao?.matriz && podeCadastrarCliente(sessao.operador) && !numero(clienteSelecionado.creditoBloqueado) && clienteSelecionado.limiteAposQuitacao == null && <button type="button" className="pos-credit-edit" disabled={finalizando} onClick={()=>abrirLimiteCliente(clienteSelecionado)}>{numero(clienteSelecionado.limiteCredito)<=0?'Liberar limite de crédito':'Alterar limite de crédito'}</button>}
                 <div className="pos-credit-values"><span>Em aberto <b>{moeda(clienteSelecionado.saldoDevedorGlobal ?? clienteSelecionado.saldoDevedor)}</b></span><span>Limite de crédito <b>{moeda(clienteSelecionado.limiteCredito)}</b></span><span>Disponível para venda <b>{moeda(clienteSelecionado.limiteDisponivel)}</b></span></div>
-                {(numero(clienteSelecionado.creditoBloqueado)>0 || clienteSelecionado.limiteAposQuitacao != null) ? <small className="pos-client-blocked">{numero(clienteSelecionado.creditoBloqueado)>0 ? "NÃO VENDER FIADO — bloqueio definitivo." : "BLOQUEADO até quitar toda a dívida. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
+                {numero(clienteSelecionado.creditoBloqueado)>0 ? null : clienteSelecionado.limiteAposQuitacao != null ? <small className="pos-client-blocked">{"BLOQUEADO até quitar toda a dívida. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
                 {numero(clienteSelecionado.limiteCredito)>0 && total>numero(clienteSelecionado.limiteDisponivel)+.009 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Acima do limite — confirme a autorização ao concluir." : "Crédito insuficiente — venda a prazo bloqueada."}</small>}
               </div>
             )}

@@ -158,3 +158,15 @@
 .cp-register-grid {display:grid;grid-template-columns:1fr 1fr;gap:15px;}
 .cp-register-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:10px;}
 @media(max-width:900px){.cp-header-actions {width:100%;justify-content:space-between;flex-wrap:wrap;gap:12px;}.cp-header-actions .cp-header-total {min-width:0;text-align:left;}.cp-register-grid{grid-template-columns:1fr;}.cp-register-form input{font-size:16px;}}
+
+/* O aviso acompanha o nome sem alterar o cadastro nem esconder o saldo. */
+.cp-client-main strong.cp-name-blocked {
+  white-space: normal; overflow: visible; overflow-wrap: anywhere;
+}
+.cp-no-credit-label {
+  display: inline-block; max-width: 100%; vertical-align: middle;
+  color: #fff; background: #b91c1c; border: 1px solid #991b1b;
+  border-radius: 5px; padding: 4px 6px; margin: 3px 0 3px 6px;
+  font-size: 11px; line-height: 1.2; font-weight: 900; white-space: normal;
+}
+.cp-client-hero .cp-no-credit-label { font-size: 13px; }

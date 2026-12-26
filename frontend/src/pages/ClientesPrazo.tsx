@@ -292,7 +292,7 @@ export default function ClientesPrazo() {
                       {String(cliente.nome || '?').trim().charAt(0).toUpperCase()}
                     </span>
                     <span className="cp-client-main">
-                      <strong>{cliente.nome}</strong>
+                      <strong className={Number(cliente.creditoBloqueado)>0 ? "cp-name-blocked" : undefined}>{cliente.nome}{Number(cliente.creditoBloqueado)>0 && <span className="cp-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong>
                       <small>
                         {cpfFormatado(cliente.cpf)}
                         {cliente.telefone ? ` · ${cliente.telefone}` : ''}
@@ -326,7 +326,7 @@ export default function ClientesPrazo() {
                   </span>
                   <div>
                     <span className="cp-section-kicker">CLIENTE SELECIONADO</span>
-                    <h2>{selecionado.nome}</h2>
+                    <h2>{selecionado.nome}{Number(selecionado.creditoBloqueado)>0 && <span className="cp-no-credit-label">NÃO VENDER MAIS FIADO</span>}</h2>
                     <p>
                       {cpfFormatado(selecionado.cpf)}
                       {selecionado.telefone ? ` · ${selecionado.telefone}` : ''}
@@ -375,7 +375,7 @@ export default function ClientesPrazo() {
                 </div>
                 {Number(selecionado.limiteDisponivel ?? 0) <= 0 && (
                   <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fff1f2', color: '#b42318', fontWeight: 800 }}>
-                    {Number(selecionado.creditoBloqueado) ? "NÃO VENDER FIADO — bloqueio definitivo" : selecionado.limiteAposQuitacao != null ? "BLOQUEADO ATÉ QUITAÇÃO INTEGRAL · Limite após quitação: "+moeda(selecionado.limiteAposQuitacao) : "BLOQUEADO PARA VENDA A PRAZO"}
+                    {Number(selecionado.creditoBloqueado) ? "NÃO VENDER MAIS FIADO — bloqueio definitivo" : selecionado.limiteAposQuitacao != null ? "BLOQUEADO ATÉ QUITAÇÃO INTEGRAL · Limite após quitação: "+moeda(selecionado.limiteAposQuitacao) : "BLOQUEADO PARA VENDA A PRAZO"}
                   </div>
                 )}
               </section>
