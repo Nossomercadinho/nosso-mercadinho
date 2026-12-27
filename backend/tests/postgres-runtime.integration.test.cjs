@@ -253,7 +253,11 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
     const vendasMatriz=await request('/vendas-gestao?lojaId=1&dataInicio=2020-01-01&dataFim=2099-01-01',1);
     const linha=vendasMatriz.vendas.find(v=>v.id===vendaNota.vendaId);assert.equal(linha.operador,'05 - ANA FLAVIA');assert.equal(linha.observacao,'Produto procurado no teste');assert.equal(linha.modoTeste,opened.modoTeste);assert.equal(vendasMatriz.resumo.total,opened.modoTeste ? 0 : 13);assert.equal(vendasMatriz.resumoTeste.total,opened.modoTeste ? 13 : 0);
     assert.equal((await request(`/caixas/${opened.id}`,1)).vendasHistorico.find(v=>v.id===vendaNota.vendaId).observacao,'Produto procurado no teste');
-    const closed=await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'05 - ANA FLAVIA',conferidos:{CREDITO_AMARELA:11}});
+    await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'05 - ANA FLAVIA',conferidosMaquinas:{laranja:0,amarela:12}},400);
+    const closed=await request(`/caixas/${opened.id}/fechar`,1,'POST',{valorContado:42,operador:'05 - ANA FLAVIA',conferidosMaquinas:{laranja:0,amarela:11}});
+    assert.deepEqual(closed.resumo.conferidosMaquinas,{laranja:0,amarela:11});
+    assert.equal(closed.resumo.movimentos.filter(m=>m.tipo==='SANGRIA').reduce((s,m)=>s+m.valor,0),10);
+    assert.deepEqual((await request(`/caixas/${opened.id}`,1)).resumo.conferidosMaquinas,{laranja:0,amarela:11});
     assert.equal(closed.resumo.valorEsperado,42);assert.equal(closed.resumo.ticketMedio,13);
     if (opened.modoTeste) { assert.equal(closed.fechamentoDiario,null); assert.equal((await db.query('SELECT id FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=$1',[opened.diaOperacional])).rowCount,0); } else assert.equal(closed.fechamentoDiario.totalInformado,13);
     assert.equal((await db.query('SELECT preco_venda FROM produtos_lojas WHERE produto_id=$1 AND loja_id=$2',[vinculo.id,loja2])).rows[0].preco_venda,10);

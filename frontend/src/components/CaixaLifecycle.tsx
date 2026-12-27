@@ -1,4 +1,3 @@
-import { TicketMedioDia } from './RelatorioTicketMedio';
 import CampoValor from './CampoValor';
 import { totaisMovimentosCaixa } from '../services/movimentosCaixa';
 import type { MovimentoCaixa } from '../services/movimentosCaixa';
@@ -13,7 +12,7 @@ export type MercadoCaixa = { id: number; nome: string; matriz?: boolean; locais:
 export type SessaoCaixa = {
   id: number; lojaId: number; lojaNome: string; localId: number; localNome: string;
   usuarioId: number; usuarioNome: string; abertoEm: string; fechadoEm?: string;
-  status: string; operador?: string | null; matriz?: boolean; modoTeste?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; conferenciaPendente?: {dia:string;horario:string} | null; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number; totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; totalSangrias?:number; ticketMedio?:number|null;
+  status: string; operador?: string | null; matriz?: boolean; modoTeste?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; conferenciaPendente?: {dia:string;horario:string} | null; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number; totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; totalSangrias?:number; conferidosMaquinas?:{laranja:number;amarela:number}; ticketMedio?:number|null;
 };
 type ResumoCaixa = { quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[]; entradasPorForma?:{formaPagamento:string;total:number}[];totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; movimentos?: MovimentoCaixa[] };
 const moeda = (value: unknown) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -61,7 +60,7 @@ export function AberturaCaixa({ lojas, operadores, onOpened, onHistory, ultimoFe
   return <div className="cash-opening-layout">
     <div className="cash-opening-intro"><span className="page-kicker">INÍCIO DO EXPEDIENTE</span><h1>Vamos abrir o caixa?</h1><p>{matrizUnica ? 'Confirme o operador e informe o fundo de troco da Matriz. As vendas ficam vinculadas ao expediente.' : 'Escolha onde vai trabalhar e informe o fundo de troco. As vendas ficam vinculadas ao seu acesso e a este expediente.'}</p><div className="cash-operator"><span><Icon name="users" size={23} /></span><div><small>Responsável pela abertura</small><strong>{loginCaixa?.email || usuario.email || usuario.nome || 'Usuário conectado'}</strong><small>{bloqueado ? 'Conectado: '+(usuario.nome || 'Administrador') : usuario.papelNome || usuario.perfil}</small></div></div>{onHistory && <button type="button" className="cash-history-link" onClick={onHistory}><Icon name="clock" size={17} />Consultar histórico dos caixas<Icon name="arrow" size={16} /></button>}</div>
     <form className="cash-opening-form" onSubmit={abrir}>
-      {ultimoFechamento && <div className="cash-closed-notice" role="status"><Icon name="check" size={18} /><div><strong>Caixa #{ultimoFechamento.id} encerrado</strong><small>Diferença da conferência: {moeda(ultimoFechamento.diferenca)}</small>{ultimoFechamento.maquininhaLaranja!==undefined && <><small>Máquina laranja: {moeda(ultimoFechamento.maquininhaLaranja)}</small><small>Máquina amarela: {moeda(ultimoFechamento.maquininhaAmarela)}</small><small>Ticket médio do caixa{ultimoFechamento.modoTeste?" (teste)":""}: {ultimoFechamento.ticketMedio==null?"—":moeda(ultimoFechamento.ticketMedio)}</small><small>Entradas: {moeda(ultimoFechamento.totalEntradas)} · A prazo: {moeda(ultimoFechamento.totalAPrazo)}</small>{ultimoFechamento.totalSangrias!==undefined && <small>Sangrias: {moeda(ultimoFechamento.totalSangrias)}</small>}</>}</div></div>}
+      {ultimoFechamento && <div className="cash-closed-notice" role="status"><Icon name="check" size={18} /><div><strong>Caixa #{ultimoFechamento.id} encerrado</strong><small>Dinheiro contado: {moeda(ultimoFechamento.valorContado)}</small>{ultimoFechamento.maquininhaLaranja!==undefined && <><small>Máquina laranja: {moeda(ultimoFechamento.conferidosMaquinas?.laranja ?? ultimoFechamento.maquininhaLaranja)}</small><small>Máquina amarela: {moeda(ultimoFechamento.conferidosMaquinas?.amarela ?? ultimoFechamento.maquininhaAmarela)}</small><small>Retirada: {moeda(ultimoFechamento.totalSangrias)}</small></>}</div></div>}
       <div className="cash-form-heading"><Icon name="store" size={21} /><div><h2>Abertura de caixa</h2><p>{matrizUnica ? 'Matriz · Área de venda' : 'PDV disponível conforme seu acesso'}</p></div></div>
       {!lojas.length ? <div className="cash-empty-access"><Icon name="shield" size={24} /><strong>PDV da Matriz indisponível</strong><p>Peça ao administrador que libere o acesso ao PDV da Matriz.</p></div> : <>
         {!matrizUnica && <label>Mercado<select required value={lojaId} onChange={event => { const next = lojas.find(item => String(item.id) === event.target.value); setLojaId(event.target.value); setLocalId(next?.locais.length === 1 ? String(next.locais[0].id) : ''); setSaldo(''); setOperador(''); }}><option value="">Escolha o mercado</option>{lojas.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></label>}
@@ -80,21 +79,27 @@ export function AberturaCaixa({ lojas, operadores, onOpened, onHistory, ultimoFe
 export function FechamentoCaixa({ open, session, close, onClosed }: { open: boolean; session: SessaoCaixa; close: () => void; onClosed: (session: SessaoCaixa) => void }) {
   const [resumo, setResumo] = useState<ResumoCaixa | null>(null);
   const [contado, setContado] = useState('');
-  const [conferidos, setConferidos] = useState<Record<string,string>>({});
+  const [conferidos, setConferidos] = useState({laranja:'',amarela:''});
   const [observacao, setObservacao] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
-    let live = true; setLoading(true); setError(''); setContado(''); setConferidos({}); setObservacao(''); setResumo(null);
+    let live = true; setLoading(true); setError(''); setContado(''); setConferidos({laranja:'',amarela:''}); setObservacao(''); setResumo(null);
     caixaRequest(`/${session.id}`).then(data => { if (live) setResumo(data.resumo); }).catch(err => { if (live) setError(err.message); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [open, session.id]);
   async function fechar(event: React.FormEvent) {
-    event.preventDefault(); setSaving(true); setError('');
-    try { const data = await caixaRequest(`/${session.id}/fechar`, { method: 'POST', body: JSON.stringify({ valorContado: Number(contado), observacao, operador: session.operador, conferidos }) }); onClosed({...data.sessao, totalSangrias: totaisMovimentosCaixa(data.resumo?.movimentos ?? resumo?.movimentos).sangrias}); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Não foi possível encerrar o caixa.'); }
+    event.preventDefault(); if (saving || !resumo || !valoresPreenchidos) return; setSaving(true); setError('');
+    try { const data = await caixaRequest(`/${session.id}/fechar`, { method: 'POST', body: JSON.stringify({ valorContado: Number(contado), observacao, operador: session.operador, ...(session.matriz ? {conferidosMaquinas:conferidos} : {}) }) }); onClosed({...data.sessao, totalSangrias: totaisMovimentosCaixa(data.resumo?.movimentos ?? resumo?.movimentos).sangrias}); }
+    catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível encerrar o caixa.');
+      // Um recebimento pode ter ocorrido entre a abertura da conferência e o envio.
+      if (session.matriz && err instanceof Error && err.message.includes('divergência')) {
+        try { const data = await caixaRequest(`/${session.id}`); setResumo(data.resumo); } catch { /* conservar o erro e os valores digitados */ }
+      }
+    }
     finally { setSaving(false); }
   }
   const entradas=resumo?.entradasPorForma||resumo?.porForma||[];
@@ -102,36 +107,45 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
   const laranja=resumo?.maquininhaLaranja??totalGrupo(['PIX','DEBITO_LARANJA','CREDITO_LARANJA']);
   const amarela=resumo?.maquininhaAmarela??totalGrupo(['DEBITO_AMARELA','CREDITO_AMARELA','VALE_ALIMENTACAO']);
   const movimentos = totaisMovimentosCaixa(resumo?.movimentos);
-  const sangrias = (resumo?.movimentos || []).filter(m=>m.tipo==='SANGRIA');
+  const valoresPreenchidos = contado !== '' && (!session.matriz || (conferidos.laranja !== '' && conferidos.amarela !== ''));
+  const difere = (valor:string, esperado:number) => valor!=='' && Math.round(Number(valor)*100)!==Math.round(esperado*100);
+  const divergencia = Boolean(resumo && (difere(contado,resumo.valorEsperado) || (session.matriz && (difere(conferidos.laranja,laranja) || difere(conferidos.amarela,amarela)))));
   return <Dialog open={open} title={`Fechar caixa #${session.id}`} close={() => { if (!saving) close(); }}><form className="cash-closing-form" onSubmit={fechar}>
     <p className="dialog-description">{session.lojaNome} · {session.localNome}<br />Login: {session.usuarioNome}{session.operador && <> · Operador: {session.operador}</>}</p>
     {loading && <p className="dialog-description">Conferindo as vendas deste expediente...</p>}
-    {resumo && <>{!session.matriz && <><div className="cash-closing-summary"><div><small>{resumo.quantidadeVendas} venda(s) no expediente</small><strong>{moeda(resumo.totalVendas)}</strong></div></div><p className="cash-closing-help">Conte somente o dinheiro físico, incluindo o fundo de troco. Pix e cartões ficam registrados no histórico, separados do dinheiro.</p></>}
-      {session.matriz && <p className="cash-closing-help">Confira os valores de entrada nas maquininhas e conte o dinheiro físico. {session.legado ? 'Caixa anterior à implantação: o fechamento diário existente será preservado.' : session.modoTeste ? 'MODO TESTE: fechamento somente no histórico, sem faturamento e sem integração financeira.' : 'O fechamento diário considera entradas recebidas, sem duplicar vendas a prazo.'}</p>}
-      {session.matriz && <div className="cash-closing-summary">
-        <div style={{background:'#ffedd5',border:'2px solid #ea580c',color:'#9a3412'}}><small>Maquininha laranja · Pix e débito</small><strong>{moeda(laranja)}</strong></div>
-        <div style={{background:'#fef3c7',border:'2px solid #eab308',color:'#713f12'}}><small>Maquininha amarela · débito, crédito e vale</small><strong>{moeda(amarela)}</strong></div>
-        <div><small>Entradas recebidas</small><strong>{moeda(resumo.totalEntradas??entradas.filter(f=>f.formaPagamento!=='A_PRAZO').reduce((s,f)=>s+f.total,0))}</strong></div>
-        <div><small>Vendas a prazo (não são entradas)</small><strong>{moeda(resumo.totalAPrazo??resumo.porForma.filter(f=>f.formaPagamento==='A_PRAZO').reduce((s,f)=>s+f.total,0))}</strong></div>
-      </div>}
-      {session.matriz && session.diaOperacional && <TicketMedioDia lojaId={session.lojaId} data={session.diaOperacional} ativo={open}/>}
-      <section className="cash-physical-summary" aria-label="Conferência do dinheiro físico">
-        <h3>Dinheiro físico do caixa</h3>
-        <dl>
-          <div><dt>Fundo inicial</dt><dd>{moeda(session.saldoInicial)}</dd></div>
-          <div><dt>Entradas em dinheiro</dt><dd>{moeda(resumo.dinheiro)}</dd></div>
-          <div><dt>Suprimentos</dt><dd>+ {moeda(movimentos.suprimentos)}</dd></div>
-          <div className="cash-sangria"><dt>Sangrias (retiradas)</dt><dd>− {moeda(movimentos.sangrias)}</dd></div>
-          {movimentos.despesas>0 && <div><dt>Despesas em dinheiro</dt><dd>− {moeda(movimentos.despesas)}</dd></div>}
-          <div className="cash-expected"><dt>Dinheiro esperado no caixa</dt><dd>{moeda(resumo.valorEsperado)}</dd></div>
-        </dl>
-        {sangrias.length>0 && <details><summary>{sangrias.length} {sangrias.length===1?'sangria registrada':'sangrias registradas'} · Ver detalhes</summary>{sangrias.map((m,i)=><div className="cash-sangria-detail" key={i}><strong>{moeda(m.valor)}</strong><small>{m.data ? new Date(m.data.includes('T') ? m.data.replace(/(T\d{2}:\d{2}:\d{2})$/,'$1Z') : m.data.replace(' ','T')+'Z').toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):''} · {m.operador || 'Operador não identificado'}{m.motivo?' · '+m.motivo:''}</small></div>)}</details>}
-      </section>
+    {resumo && (session.matriz ? <>
+      {session.modoTeste && <p className="cash-closing-test">Modo teste — fechamento somente no histórico.</p>}
+      {session.legado && <p className="cash-closing-test">O fechamento diário anterior será preservado.</p>}
+      <div className="cash-closing-simple">
+        <label className="cash-close-value cash-close-money">
+          <span>Dinheiro contado no caixa</span>
+          <small>Esperado: {moeda(resumo.valorEsperado)}</small>
+          <CampoValor required aria-label="Dinheiro contado no caixa" value={contado} onChange={setContado}/>
+        </label>
+        <label className="cash-close-value cash-close-orange">
+          <span>Máquina laranja</span>
+          <small>Pix e débito · Sistema: {moeda(laranja)}</small>
+          <CampoValor required aria-label="Máquina laranja" value={conferidos.laranja} onChange={valor=>setConferidos(v=>({...v,laranja:valor}))}/>
+        </label>
+        <label className="cash-close-value cash-close-yellow">
+          <span>Máquina amarela</span>
+          <small>Débito, crédito e vale-alimentação · Sistema: {moeda(amarela)}</small>
+          <CampoValor required aria-label="Máquina amarela" value={conferidos.amarela} onChange={valor=>setConferidos(v=>({...v,amarela:valor}))}/>
+        </label>
+        <div className="cash-close-value cash-close-withdrawal">
+          <div><span>Retirada</span><small>Total das sangrias registradas</small></div><strong>{moeda(movimentos.sangrias)}</strong>
+        </div>
+      </div>
+      {divergencia && <label className="cash-close-reason">Motivo da diferença<textarea required rows={2} maxLength={1000} value={observacao} onChange={event=>setObservacao(event.target.value)} placeholder="Informe o motivo da diferença na conferência."/></label>}
+    </> : <>
+      <div className="cash-closing-summary"><div><small>{resumo.quantidadeVendas} venda(s) no expediente</small><strong>{moeda(resumo.totalVendas)}</strong></div></div>
+      <p className="cash-closing-help">Conte somente o dinheiro físico, incluindo o fundo de troco. Pix e cartões ficam registrados no histórico, separados do dinheiro.</p>
+      <section className="cash-physical-summary" aria-label="Conferência do dinheiro físico"><h3>Dinheiro físico do caixa</h3><dl><div><dt>Fundo inicial</dt><dd>{moeda(session.saldoInicial)}</dd></div><div><dt>Entradas em dinheiro</dt><dd>{moeda(resumo.dinheiro)}</dd></div><div><dt>Suprimentos</dt><dd>+ {moeda(movimentos.suprimentos)}</dd></div><div className="cash-sangria"><dt>Sangrias (retiradas)</dt><dd>− {moeda(movimentos.sangrias)}</dd></div>{movimentos.despesas>0 && <div><dt>Despesas em dinheiro</dt><dd>− {moeda(movimentos.despesas)}</dd></div>}<div className="cash-expected"><dt>Dinheiro esperado no caixa</dt><dd>{moeda(resumo.valorEsperado)}</dd></div></dl></section>
       <label>Dinheiro contado no caixa<CampoValor required value={contado} onChange={setContado}/></label>
       {contado !== '' && <div className={`cash-difference ${Math.abs(Number(contado) - resumo.valorEsperado) < .005 ? 'balanced' : ''}`}><span>Diferença da conferência</span><strong>{moeda(Number(contado) - resumo.valorEsperado)}</strong></div>}
-      {session.matriz && entradas.filter(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento)).map(f=><label key={f.formaPagamento}>{f.formaPagamento.replaceAll('_',' ')} conferido<CampoValor required value={conferidos[f.formaPagamento] ?? ''} onChange={valor=>setConferidos(v=>({...v,[f.formaPagamento]:valor}))}/></label>)}
-      <label>Observações<textarea rows={2} maxLength={1000} value={observacao} onChange={event => setObservacao(event.target.value)} placeholder="Informe o motivo se houver diferença." /></label></>}
+      <label>Observações<textarea rows={2} maxLength={1000} value={observacao} onChange={event => setObservacao(event.target.value)} placeholder="Informe o motivo se houver diferença." /></label>
+    </>)}
     {error && <div className="pos-alert" role="alert">{error}</div>}
-    <div className="cash-close-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Continuar trabalhando</button><button type="submit" className="primary-button" disabled={saving || !resumo || contado === '' || Boolean(session.matriz && entradas.some(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento) && !conferidos[f.formaPagamento]))}>{saving ? 'Encerrando...' : 'Confirmar fechamento'}</button></div>
+    <div className="cash-close-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Continuar trabalhando</button><button type="submit" className="primary-button" disabled={saving || !resumo || !valoresPreenchidos || Boolean(session.matriz && divergencia && !observacao.trim())}>{saving ? 'Encerrando...' : 'Confirmar fechamento'}</button></div>
   </form></Dialog>;
 }

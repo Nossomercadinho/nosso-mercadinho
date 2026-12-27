@@ -242,7 +242,7 @@ export type ResumoCaixa = {
   quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null;
   porForma: { formaPagamento: string; total: number }[];
   entradasPorForma?: { formaPagamento:string;total:number }[]; recebimentosPorForma?: { formaPagamento:string;total:number }[]; totalEntradas?:number; totalAPrazo?:number; maquininhaLaranja?:number; maquininhaAmarela?:number;
-  dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>;
+  dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>; conferidosMaquinas?: {laranja:number;amarela:number};
 };
 const dataSql=(d:string)=>d.replace('T',' ').slice(0,19);
 async function recebimentosPeriodo(lojaId:number,inicio:string,fim:string){
@@ -288,7 +288,7 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
   const ehMatriz = await matriz(Number(sessao.lojaId));
-  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, ticketMedio:resumo.ticketMedio, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela };
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, ticketMedio:resumo.ticketMedio, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela, conferidosMaquinas:resumo.conferidosMaquinas };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -523,13 +523,28 @@ export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any
     if (ehMatriz) {
       const operador = operadorValido(await operadorSessao(id));
       if (dados.operador !== operador) throw new Error('Confirme o operador atual antes de fechar o caixa.');
-      const conferidos: Record<string, number> = {};
-      for (const forma of (resumo.entradasPorForma||resumo.porForma).filter(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento))) {
-        conferidos[forma.formaPagamento] = moedaValida(dados.conferidos?.[forma.formaPagamento], 'o valor conferido em ' + forma.formaPagamento);
+      const entradas = resumo.entradasPorForma||resumo.porForma;
+      let divergencia = diferenca !== 0;
+      if (Object.prototype.hasOwnProperty.call(dados,'conferidosMaquinas')) {
+        // Conferência em duas maquininhas, sem inventar valores por modalidade.
+        const conferidosMaquinas = {
+          laranja: moedaValida(dados.conferidosMaquinas?.laranja, 'o valor conferido da máquina laranja'),
+          amarela: moedaValida(dados.conferidosMaquinas?.amarela, 'o valor conferido da máquina amarela'),
+        };
+        const esperados = totaisMaquinas(entradas);
+        divergencia ||= centavosPdv(conferidosMaquinas.laranja) !== centavosPdv(esperados.maquininhaLaranja)
+          || centavosPdv(conferidosMaquinas.amarela) !== centavosPdv(esperados.maquininhaAmarela);
+        resumo.conferidosMaquinas = conferidosMaquinas;
+      } else {
+        // Compatibilidade com o atalho antigo caso o expediente já esteja aberto.
+        const conferidos: Record<string, number> = {};
+        for (const forma of entradas.filter(f => !['DINHEIRO','A_PRAZO'].includes(f.formaPagamento))) {
+          conferidos[forma.formaPagamento] = moedaValida(dados.conferidos?.[forma.formaPagamento], 'o valor conferido em ' + forma.formaPagamento);
+        }
+        divergencia ||= entradas.some(f => conferidos[f.formaPagamento] !== undefined && centavosPdv(conferidos[f.formaPagamento]) !== centavosPdv(f.total));
+        resumo.conferidos = conferidos;
       }
-      const divergencia = diferenca !== 0 || (resumo.entradasPorForma||resumo.porForma).some(f => conferidos[f.formaPagamento] !== undefined && centavosPdv(conferidos[f.formaPagamento]) !== centavosPdv(f.total));
       if (divergencia && !observacao(dados.observacao)) throw new Error('Informe o motivo da divergência antes de fechar o caixa.');
-      resumo.conferidos = conferidos;
     }
     await run(`UPDATE caixas_sessoes SET status = 'FECHADO', fechado_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
       fechado_por_id = ?, fechado_por_nome = ?, valor_contado = ?, valor_esperado = ?, diferenca = ?,

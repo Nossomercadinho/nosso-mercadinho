@@ -306,7 +306,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const rejeitadaMista = await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'PIX',valor:4},{forma:'CREDITO_LARANJA',valor:6}]},400);
     assert.match(rejeitadaMista.erro,/laranja desabilitado/i);
     assert.equal((await get('SELECT COUNT(*) AS total FROM vendas WHERE caixa_sessao_id=?',[nova.id])).total,vendasAntesBloqueio);
-    await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'DEBITO_LARANJA',valor:4},{forma:'CREDITO_AMARELA',valor:6}]},201);
+    await request('/api/vendas',cashier.token,'POST',{...sale(1,'PIX'),pagamentos:[{forma:'PIX',valor:1},{forma:'DEBITO_LARANJA',valor:3},{forma:'DEBITO_AMARELA',valor:1},{forma:'CREDITO_AMARELA',valor:3},{forma:'VALE_ALIMENTACAO',valor:2}]},201);
     const cliente=await run("INSERT INTO clientes(nome,cpf,telefone,limite_credito) VALUES ('Cliente fictício','12345678901','41999999999',100)");
     await run('INSERT INTO clientes_lojas(cliente_id,loja_id) VALUES (?,1)',[cliente]);
     const prazo=await request('/api/vendas',cashier.token,'POST',{...sale(1,'A_PRAZO'),cliente:{id:cliente}},201);
@@ -323,7 +323,18 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const anterior=await run("INSERT INTO vendas(loja_id,local_id,usuario_id,caixa_sessao_id,status,valor_total,cliente_id) VALUES (1,1,?,?,'CANCELADA',15,?)",[cashier.id,nova.id,cliente]);
     await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES (?,'A_PRAZO',15)",[anterior]);
     assert.equal(await get('SELECT id FROM contas_receber WHERE venda_id=?',[anterior]),undefined);
-    const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{valorContado:5,operador:'Operador Um',conferidos:{DEBITO_LARANJA:4,CREDITO_AMARELA:6}});
+    for (const tipo of ['SUPRIMENTO','SANGRIA']) await request(`/api/caixas/${nova.id}/movimentar`,cashier.token,'POST',{tipo,valor:3,motivo:'Teste',operador:'Operador Um'});
+    const fechamentoBase={valorContado:5,operador:'Operador Um'};
+    for (const conferidosMaquinas of [null,{}, {laranja:4}, {laranja:-1,amarela:6}, {laranja:4,amarela:''}]) {
+      await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,conferidosMaquinas},400);
+    }
+    await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,conferidosMaquinas:{laranja:5,amarela:5}},400);
+    assert.equal((await request(`/api/caixas/${nova.id}`,cashier.token)).sessao.status,'ABERTO');
+    const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,conferidosMaquinas:{laranja:4,amarela:6}});
+    assert.deepEqual(novoFechamento.resumo.conferidosMaquinas,{laranja:4,amarela:6});
+    assert.deepEqual((await request(`/api/caixas/${nova.id}`,admin)).resumo.conferidosMaquinas,{laranja:4,amarela:6});
+    assert.equal(novoFechamento.resumo.movimentos.filter(m=>m.tipo==='SANGRIA').reduce((s,m)=>s+m.valor,0),3);
+    assert.equal(novoFechamento.resumo.valorEsperado,5);
     assert.equal(novoFechamento.resumo.totalEntradas,10);
     assert.equal(novoFechamento.resumo.totalAPrazo,10);
     assert.equal(novoFechamento.resumo.maquininhaLaranja,4);
@@ -335,7 +346,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
       assert.equal(await get('SELECT id FROM fechamentos_diarios WHERE loja_id=1 AND data_referencia=?',[nova.diaOperacional]),undefined);
       assert.equal((await request('/api/financeiro/resumo?lojaId=1',admin)).resumo.entradasMes,financeiroAntes);
     } else {
-    assert.equal(fd.totalInformado,40); assert.equal(fd.aPrazo,0); assert.equal(fd.debito,4); assert.equal(fd.credito,6);
+    assert.equal(fd.totalInformado,40); assert.equal(fd.aPrazo,0); assert.equal(fd.debito,4); assert.equal(fd.credito,3); assert.equal(fd.outros,2);
     const doc='FECHAMENTO-DIARIO-'+fd.id;
     assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_lancamentos WHERE numero_documento=?',[doc])).total,0);
     assert.equal((await get('SELECT COUNT(*) AS total FROM financeiro_baixas fb JOIN financeiro_lancamentos fl ON fl.id=fb.lancamento_id WHERE fl.numero_documento=?',[doc])).total,0);
@@ -421,7 +432,8 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
       }
       const linha=(await request('/api/vendas-gestao?lojaId=1',admin)).vendas.find(v=>v.id===venda);
       assert.equal(linha.modoTeste,teste);
-      const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',conferidos:{PIX:17}});
+      const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',conferidosMaquinas:{laranja:17,amarela:0}});
+      assert.deepEqual(fechamento.resumo.conferidosMaquinas,{laranja:17,amarela:0});
       assert.equal(fechamento.sessao.modoTeste,teste);
       assert.equal(fechamento.resumo.totalVendas,teste?27:17);
       assert.equal(fechamento.resumo.ticketMedio,teste?13.5:17);
