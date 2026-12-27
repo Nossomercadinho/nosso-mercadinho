@@ -92,8 +92,8 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
     return () => { live = false; };
   }, [open, session.id]);
   async function fechar(event: React.FormEvent) {
-    event.preventDefault(); if (saving || !resumo || !valoresPreenchidos || retiradaExcede) return; setSaving(true); setError('');
-    try { const data = await caixaRequest(`/${session.id}/fechar`, { method: 'POST', body: JSON.stringify({ valorContado: Number(contado), observacao, operador: session.operador, ...(session.matriz ? {conferidosMaquinas:conferidos, retiradaFinal:retirada} : {}) }) }); onClosed({...data.sessao, totalSangrias: totaisMovimentosCaixa(data.resumo?.movimentos ?? resumo?.movimentos).sangrias}); }
+    event.preventDefault(); if (saving || !resumo || !valoresPreenchidos) return; setSaving(true); setError('');
+    try { const data = await caixaRequest(`/${session.id}/fechar`, { method: 'POST', body: JSON.stringify({ valorContado: Number(contado), observacao, operador: session.operador, ...(session.matriz ? {conferidosMaquinas:conferidos, retiradaFinal:retirada, contadoAposRetirada:true} : {}) }) }); onClosed({...data.sessao, totalSangrias: totaisMovimentosCaixa(data.resumo?.movimentos ?? resumo?.movimentos).sangrias}); }
     catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível encerrar o caixa.');
       // Um recebimento pode ter ocorrido entre a abertura da conferência e o envio.
@@ -109,9 +109,9 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
   const amarela=resumo?.maquininhaAmarela??totalGrupo(['DEBITO_AMARELA','CREDITO_AMARELA','VALE_ALIMENTACAO']);
   const movimentos = totaisMovimentosCaixa(resumo?.movimentos);
   const valoresPreenchidos = contado !== '' && (!session.matriz || (conferidos.laranja !== '' && conferidos.amarela !== '' && retirada !== ''));
-  const retiradaExcede = session.matriz && contado!=='' && retirada!=='' && Math.round(Number(retirada)*100)>Math.round(Number(contado)*100);
+  const totalDinheiroConferido = (Math.round(Number(contado)*100)+Math.round(Number(retirada)*100))/100;
   const difere = (valor:string, esperado:number) => valor!=='' && Math.round(Number(valor)*100)!==Math.round(esperado*100);
-  const divergencia = Boolean(resumo && (difere(contado,resumo.valorEsperado) || (session.matriz && (difere(conferidos.laranja,laranja) || difere(conferidos.amarela,amarela)))));
+  const divergencia = Boolean(resumo && (session.matriz ? ((contado!=='' && retirada!=='' && Math.round(totalDinheiroConferido*100)!==Math.round(resumo.valorEsperado*100)) || difere(conferidos.laranja,laranja) || difere(conferidos.amarela,amarela)) : difere(contado,resumo.valorEsperado)));
   return <Dialog open={open} title={`Fechar caixa #${session.id}`} close={() => { if (!saving) close(); }}><form className="cash-closing-form" onSubmit={fechar}>
     <p className="dialog-description">{session.lojaNome} · {session.localNome}<br />Login: {session.usuarioNome}{session.operador && <> · Operador: {session.operador}</>}</p>
     {loading && <p className="dialog-description">Conferindo as vendas deste expediente...</p>}
@@ -121,7 +121,7 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
       <div className="cash-closing-simple">
         <label className="cash-close-value cash-close-money">
           <span>Dinheiro contado no caixa</span>
-          <small>Antes da retirada final · Esperado: {moeda(resumo.valorEsperado)}</small>
+          <small>Dinheiro que ficou na gaveta após a retirada.</small>
           <CampoValor required aria-label="Dinheiro contado no caixa" value={contado} onChange={setContado}/>
         </label>
         <label className="cash-close-value cash-close-orange">
@@ -136,9 +136,9 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
         </label>
         <label className="cash-close-value cash-close-withdrawal">
           <span>Retirada</span>
-          <small>Valor retirado agora, além das sangrias anteriores.</small>
-          <CampoValor required aria-label="Retirada" value={retirada} onChange={setRetirada} aria-invalid={retiradaExcede}/>
-          {retiradaExcede ? <small role="alert">A retirada não pode ultrapassar o dinheiro contado.</small> : contado!=='' && retirada!=='' && <small>Dinheiro que ficará no caixa: {moeda((Math.round(Number(contado)*100)-Math.round(Number(retirada)*100))/100)}</small>}
+          <small>Dinheiro separado para retirar agora, além das sangrias anteriores.</small>
+          <CampoValor required aria-label="Retirada" value={retirada} onChange={setRetirada}/>
+          {contado!=='' && retirada!=='' && <small>Dinheiro total conferido: {moeda(totalDinheiroConferido)} · Sistema: {moeda(resumo.valorEsperado)}</small>}
         </label>
       </div>
       {divergencia && <label className="cash-close-reason">Motivo da diferença<textarea required rows={2} maxLength={1000} value={observacao} onChange={event=>setObservacao(event.target.value)} placeholder="Informe o motivo da diferença na conferência."/></label>}
@@ -151,6 +151,6 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
       <label>Observações<textarea rows={2} maxLength={1000} value={observacao} onChange={event => setObservacao(event.target.value)} placeholder="Informe o motivo se houver diferença." /></label>
     </>)}
     {error && <div className="pos-alert" role="alert">{error}</div>}
-    <div className="cash-close-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Continuar trabalhando</button><button type="submit" className="primary-button" disabled={saving || !resumo || !valoresPreenchidos || retiradaExcede || Boolean(session.matriz && divergencia && !observacao.trim())}>{saving ? 'Encerrando...' : 'Confirmar fechamento'}</button></div>
+    <div className="cash-close-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Continuar trabalhando</button><button type="submit" className="primary-button" disabled={saving || !resumo || !valoresPreenchidos || Boolean(session.matriz && divergencia && !observacao.trim())}>{saving ? 'Encerrando...' : 'Confirmar fechamento'}</button></div>
   </form></Dialog>;
 }

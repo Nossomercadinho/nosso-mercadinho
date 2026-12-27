@@ -324,20 +324,24 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     await run("INSERT INTO venda_pagamentos(venda_id,forma_pagamento,valor) VALUES (?,'A_PRAZO',15)",[anterior]);
     assert.equal(await get('SELECT id FROM contas_receber WHERE venda_id=?',[anterior]),undefined);
     for (const tipo of ['SUPRIMENTO','SANGRIA']) await request(`/api/caixas/${nova.id}/movimentar`,cashier.token,'POST',{tipo,valor:3,motivo:'Teste',operador:'Operador Um'});
-    const fechamentoBase={valorContado:5,operador:'Operador Um',retiradaFinal:3};
+    const fechamentoBase={valorContado:2,operador:'Operador Um',retiradaFinal:3,contadoAposRetirada:true};
     for (const conferidosMaquinas of [null,{}, {laranja:4}, {laranja:-1,amarela:6}, {laranja:4,amarela:''}]) {
       await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,conferidosMaquinas},400);
     }
     await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,conferidosMaquinas:{laranja:5,amarela:5}},400);
-    for(const retiradaFinal of [undefined,null,'',-1,5.01,true]){
+    for(const retiradaFinal of [undefined,null,'',-1,1000000000,true]){
       await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,retiradaFinal,conferidosMaquinas:{laranja:4,amarela:6}},400);
     }
+    await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,valorContado:5,conferidosMaquinas:{laranja:4,amarela:6}},400);
+    await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,contadoAposRetirada:undefined,conferidosMaquinas:{laranja:4,amarela:6}},400);
     assert.equal((await request(`/api/caixas/${nova.id}`,cashier.token)).sessao.status,'ABERTO');
     const novoFechamento=await request(`/api/caixas/${nova.id}/fechar`,cashier.token,'POST',{...fechamentoBase,conferidosMaquinas:{laranja:4,amarela:6}});
     assert.deepEqual(novoFechamento.resumo.conferidosMaquinas,{laranja:4,amarela:6});
     assert.deepEqual((await request(`/api/caixas/${nova.id}`,admin)).resumo.conferidosMaquinas,{laranja:4,amarela:6});
     assert.equal(novoFechamento.resumo.movimentos.filter(m=>m.tipo==='SANGRIA').reduce((s,m)=>s+m.valor,0),3);
-    assert.equal(novoFechamento.resumo.valorEsperado,5);
+    assert.equal(novoFechamento.resumo.valorEsperadoAntesRetirada,5);
+    assert.equal(novoFechamento.resumo.valorEsperado,2);
+    assert.equal(novoFechamento.sessao.diferenca,0);
     assert.equal(novoFechamento.resumo.retiradaFinal,3);
     assert.equal(novoFechamento.resumo.saldoAposRetirada,2);
     assert.equal((await request(`/api/caixas/${nova.id}`,admin)).resumo.retiradaFinal,3);
@@ -438,7 +442,7 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
       }
       const linha=(await request('/api/vendas-gestao?lojaId=1',admin)).vendas.find(v=>v.id===venda);
       assert.equal(linha.modoTeste,teste);
-      const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',retiradaFinal:0,conferidosMaquinas:{laranja:17,amarela:0}});
+      const fechamento=await request('/api/caixas/'+id+'/fechar',cashier.token,'POST',{valorContado:0,operador:'Operador Um',retiradaFinal:0,contadoAposRetirada:true,conferidosMaquinas:{laranja:17,amarela:0}});
       assert.deepEqual(fechamento.resumo.conferidosMaquinas,{laranja:17,amarela:0});
       assert.equal(fechamento.sessao.modoTeste,teste);
       assert.equal(fechamento.resumo.totalVendas,teste?27:17);

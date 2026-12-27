@@ -242,7 +242,7 @@ export type ResumoCaixa = {
   quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null;
   porForma: { formaPagamento: string; total: number }[];
   entradasPorForma?: { formaPagamento:string;total:number }[]; recebimentosPorForma?: { formaPagamento:string;total:number }[]; totalEntradas?:number; totalAPrazo?:number; maquininhaLaranja?:number; maquininhaAmarela?:number;
-  dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>; conferidosMaquinas?: {laranja:number;amarela:number}; retiradaFinal?:number; saldoAposRetirada?:number;
+  dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>; conferidosMaquinas?: {laranja:number;amarela:number}; retiradaFinal?:number; saldoAposRetirada?:number; valorEsperadoAntesRetirada?:number;
 };
 const dataSql=(d:string)=>d.replace('T',' ').slice(0,19);
 async function recebimentosPeriodo(lojaId:number,inicio:string,fim:string){
@@ -518,7 +518,7 @@ export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any
     if (sessao.status !== 'ABERTO') throw new Error('Este caixa já foi encerrado.');
     const resumo = await resumoSessao(sessao);
 
-    const diferenca = arredondar(valorContado - resumo.valorEsperado);
+    let diferenca = arredondar(valorContado - resumo.valorEsperado);
     const ehMatriz = await matriz(Number(sessao.lojaId));
     if (ehMatriz) {
       const operador = operadorValido(await operadorSessao(id));
@@ -526,21 +526,26 @@ export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any
       const entradas = resumo.entradasPorForma||resumo.porForma;
       let divergencia = diferenca !== 0;
       if (Object.prototype.hasOwnProperty.call(dados,'conferidosMaquinas')) {
+        if (dados.contadoAposRetirada !== true) throw new Error('Atualize o atalho do PDV para informar o dinheiro contado separado da retirada.');
         // Conferência em duas maquininhas, sem inventar valores por modalidade.
         const conferidosMaquinas = {
           laranja: moedaValida(dados.conferidosMaquinas?.laranja, 'o valor conferido da máquina laranja'),
           amarela: moedaValida(dados.conferidosMaquinas?.amarela, 'o valor conferido da máquina amarela'),
         };
-        const esperados = totaisMaquinas(entradas);
-        divergencia ||= centavosPdv(conferidosMaquinas.laranja) !== centavosPdv(esperados.maquininhaLaranja)
-          || centavosPdv(conferidosMaquinas.amarela) !== centavosPdv(esperados.maquininhaAmarela);
-        // Retirada final é posterior à contagem. Não duplica sangrias já
-        // abatidas do saldo esperado, nem altera venda/recebimento/faturamento.
+        // A retirada final já está separada do dinheiro contado. Conferir a soma
+        // dos dois contra o esperado antes da retirada, sem repetir sangrias.
         const retiradaFinal = moedaValida(dados.retiradaFinal, 'o valor da retirada no fechamento');
-        if (centavosPdv(retiradaFinal)>centavosPdv(valorContado)) throw new Error('A retirada final não pode ultrapassar o dinheiro contado no caixa.');
+        const esperadoAntes = resumo.valorEsperado;
+        resumo.valorEsperadoAntesRetirada = esperadoAntes;
+        resumo.valorEsperado = (centavosPdv(esperadoAntes)-centavosPdv(retiradaFinal))/100;
+        diferenca = (centavosPdv(valorContado)+centavosPdv(retiradaFinal)-centavosPdv(esperadoAntes))/100;
+        const esperados = totaisMaquinas(entradas);
+        divergencia = diferenca !== 0
+          || centavosPdv(conferidosMaquinas.laranja) !== centavosPdv(esperados.maquininhaLaranja)
+          || centavosPdv(conferidosMaquinas.amarela) !== centavosPdv(esperados.maquininhaAmarela);
         resumo.conferidosMaquinas = conferidosMaquinas;
         resumo.retiradaFinal = retiradaFinal;
-        resumo.saldoAposRetirada = (centavosPdv(valorContado)-centavosPdv(retiradaFinal))/100;
+        resumo.saldoAposRetirada = valorContado;
       } else {
         // Compatibilidade com o atalho antigo caso o expediente já esteja aberto.
         const conferidos: Record<string, number> = {};

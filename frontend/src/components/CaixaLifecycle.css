@@ -81,7 +81,6 @@
 .cash-closing-simple .cash-close-orange { background: #ffedd5; border-color: #f97316; color: #9a3412; }
 .cash-closing-simple .cash-close-yellow { background: #fef3c7; border-color: #dca800; color: #713f12; }
 .cash-closing-simple .cash-close-withdrawal { background: #fee2e2; border-color: #f87171; color: #991b1b; }
-.cash-close-withdrawal input[aria-invalid="true"] { outline: 2px solid #b91c1c; }
 .cash-closing-form .cash-close-reason { margin: 10px 0 0; font-size: 14px; color: #991b1b; }
 
 @media (min-width: 640px) {
