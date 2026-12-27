@@ -12,7 +12,7 @@ export type MercadoCaixa = { id: number; nome: string; matriz?: boolean; locais:
 export type SessaoCaixa = {
   id: number; lojaId: number; lojaNome: string; localId: number; localNome: string;
   usuarioId: number; usuarioNome: string; abertoEm: string; fechadoEm?: string;
-  status: string; operador?: string | null; matriz?: boolean; modoTeste?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; conferenciaPendente?: {dia:string;horario:string} | null; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number; totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; totalSangrias?:number; conferidosMaquinas?:{laranja:number;amarela:number}; ticketMedio?:number|null;
+  status: string; operador?: string | null; matriz?: boolean; modoTeste?: boolean; legado?: boolean; caixaAnterior?: boolean; diaOperacional?: string; conferenciaPendente?: {dia:string;horario:string} | null; saldoInicial: number; valorContado?: number; valorEsperado?: number; diferenca?: number; totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; totalSangrias?:number; retiradaFinal?:number; saldoAposRetirada?:number; conferidosMaquinas?:{laranja:number;amarela:number}; ticketMedio?:number|null;
 };
 type ResumoCaixa = { quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null; dinheiro: number; valorEsperado: number; porForma: { formaPagamento: string; total: number }[]; entradasPorForma?:{formaPagamento:string;total:number}[];totalEntradas?:number;totalAPrazo?:number;maquininhaLaranja?:number;maquininhaAmarela?:number; movimentos?: MovimentoCaixa[] };
 const moeda = (value: unknown) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -60,7 +60,7 @@ export function AberturaCaixa({ lojas, operadores, onOpened, onHistory, ultimoFe
   return <div className="cash-opening-layout">
     <div className="cash-opening-intro"><span className="page-kicker">INÍCIO DO EXPEDIENTE</span><h1>Vamos abrir o caixa?</h1><p>{matrizUnica ? 'Confirme o operador e informe o fundo de troco da Matriz. As vendas ficam vinculadas ao expediente.' : 'Escolha onde vai trabalhar e informe o fundo de troco. As vendas ficam vinculadas ao seu acesso e a este expediente.'}</p><div className="cash-operator"><span><Icon name="users" size={23} /></span><div><small>Responsável pela abertura</small><strong>{loginCaixa?.email || usuario.email || usuario.nome || 'Usuário conectado'}</strong><small>{bloqueado ? 'Conectado: '+(usuario.nome || 'Administrador') : usuario.papelNome || usuario.perfil}</small></div></div>{onHistory && <button type="button" className="cash-history-link" onClick={onHistory}><Icon name="clock" size={17} />Consultar histórico dos caixas<Icon name="arrow" size={16} /></button>}</div>
     <form className="cash-opening-form" onSubmit={abrir}>
-      {ultimoFechamento && <div className="cash-closed-notice" role="status"><Icon name="check" size={18} /><div><strong>Caixa #{ultimoFechamento.id} encerrado</strong><small>Dinheiro contado: {moeda(ultimoFechamento.valorContado)}</small>{ultimoFechamento.maquininhaLaranja!==undefined && <><small>Máquina laranja: {moeda(ultimoFechamento.conferidosMaquinas?.laranja ?? ultimoFechamento.maquininhaLaranja)}</small><small>Máquina amarela: {moeda(ultimoFechamento.conferidosMaquinas?.amarela ?? ultimoFechamento.maquininhaAmarela)}</small><small>Retirada: {moeda(ultimoFechamento.totalSangrias)}</small></>}</div></div>}
+      {ultimoFechamento && <div className="cash-closed-notice" role="status"><Icon name="check" size={18} /><div><strong>Caixa #{ultimoFechamento.id} encerrado</strong><small>Dinheiro contado: {moeda(ultimoFechamento.valorContado)}</small>{ultimoFechamento.maquininhaLaranja!==undefined && <><small>Máquina laranja: {moeda(ultimoFechamento.conferidosMaquinas?.laranja ?? ultimoFechamento.maquininhaLaranja)}</small><small>Máquina amarela: {moeda(ultimoFechamento.conferidosMaquinas?.amarela ?? ultimoFechamento.maquininhaAmarela)}</small><small>Retirada: {ultimoFechamento.retiradaFinal==null?"—":moeda(ultimoFechamento.retiradaFinal)}</small></>}</div></div>}
       <div className="cash-form-heading"><Icon name="store" size={21} /><div><h2>Abertura de caixa</h2><p>{matrizUnica ? 'Matriz · Área de venda' : 'PDV disponível conforme seu acesso'}</p></div></div>
       {!lojas.length ? <div className="cash-empty-access"><Icon name="shield" size={24} /><strong>PDV da Matriz indisponível</strong><p>Peça ao administrador que libere o acesso ao PDV da Matriz.</p></div> : <>
         {!matrizUnica && <label>Mercado<select required value={lojaId} onChange={event => { const next = lojas.find(item => String(item.id) === event.target.value); setLojaId(event.target.value); setLocalId(next?.locais.length === 1 ? String(next.locais[0].id) : ''); setSaldo(''); setOperador(''); }}><option value="">Escolha o mercado</option>{lojas.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></label>}
@@ -80,19 +80,20 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
   const [resumo, setResumo] = useState<ResumoCaixa | null>(null);
   const [contado, setContado] = useState('');
   const [conferidos, setConferidos] = useState({laranja:'',amarela:''});
+  const [retirada, setRetirada] = useState('');
   const [observacao, setObservacao] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
-    let live = true; setLoading(true); setError(''); setContado(''); setConferidos({laranja:'',amarela:''}); setObservacao(''); setResumo(null);
+    let live = true; setLoading(true); setError(''); setContado(''); setConferidos({laranja:'',amarela:''}); setRetirada(''); setObservacao(''); setResumo(null);
     caixaRequest(`/${session.id}`).then(data => { if (live) setResumo(data.resumo); }).catch(err => { if (live) setError(err.message); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [open, session.id]);
   async function fechar(event: React.FormEvent) {
-    event.preventDefault(); if (saving || !resumo || !valoresPreenchidos) return; setSaving(true); setError('');
-    try { const data = await caixaRequest(`/${session.id}/fechar`, { method: 'POST', body: JSON.stringify({ valorContado: Number(contado), observacao, operador: session.operador, ...(session.matriz ? {conferidosMaquinas:conferidos} : {}) }) }); onClosed({...data.sessao, totalSangrias: totaisMovimentosCaixa(data.resumo?.movimentos ?? resumo?.movimentos).sangrias}); }
+    event.preventDefault(); if (saving || !resumo || !valoresPreenchidos || retiradaExcede) return; setSaving(true); setError('');
+    try { const data = await caixaRequest(`/${session.id}/fechar`, { method: 'POST', body: JSON.stringify({ valorContado: Number(contado), observacao, operador: session.operador, ...(session.matriz ? {conferidosMaquinas:conferidos, retiradaFinal:retirada} : {}) }) }); onClosed({...data.sessao, totalSangrias: totaisMovimentosCaixa(data.resumo?.movimentos ?? resumo?.movimentos).sangrias}); }
     catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível encerrar o caixa.');
       // Um recebimento pode ter ocorrido entre a abertura da conferência e o envio.
@@ -107,7 +108,8 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
   const laranja=resumo?.maquininhaLaranja??totalGrupo(['PIX','DEBITO_LARANJA','CREDITO_LARANJA']);
   const amarela=resumo?.maquininhaAmarela??totalGrupo(['DEBITO_AMARELA','CREDITO_AMARELA','VALE_ALIMENTACAO']);
   const movimentos = totaisMovimentosCaixa(resumo?.movimentos);
-  const valoresPreenchidos = contado !== '' && (!session.matriz || (conferidos.laranja !== '' && conferidos.amarela !== ''));
+  const valoresPreenchidos = contado !== '' && (!session.matriz || (conferidos.laranja !== '' && conferidos.amarela !== '' && retirada !== ''));
+  const retiradaExcede = session.matriz && contado!=='' && retirada!=='' && Math.round(Number(retirada)*100)>Math.round(Number(contado)*100);
   const difere = (valor:string, esperado:number) => valor!=='' && Math.round(Number(valor)*100)!==Math.round(esperado*100);
   const divergencia = Boolean(resumo && (difere(contado,resumo.valorEsperado) || (session.matriz && (difere(conferidos.laranja,laranja) || difere(conferidos.amarela,amarela)))));
   return <Dialog open={open} title={`Fechar caixa #${session.id}`} close={() => { if (!saving) close(); }}><form className="cash-closing-form" onSubmit={fechar}>
@@ -119,7 +121,7 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
       <div className="cash-closing-simple">
         <label className="cash-close-value cash-close-money">
           <span>Dinheiro contado no caixa</span>
-          <small>Esperado: {moeda(resumo.valorEsperado)}</small>
+          <small>Antes da retirada final · Esperado: {moeda(resumo.valorEsperado)}</small>
           <CampoValor required aria-label="Dinheiro contado no caixa" value={contado} onChange={setContado}/>
         </label>
         <label className="cash-close-value cash-close-orange">
@@ -132,9 +134,12 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
           <small>Débito, crédito e vale-alimentação · Sistema: {moeda(amarela)}</small>
           <CampoValor required aria-label="Máquina amarela" value={conferidos.amarela} onChange={valor=>setConferidos(v=>({...v,amarela:valor}))}/>
         </label>
-        <div className="cash-close-value cash-close-withdrawal">
-          <div><span>Retirada</span><small>Total das sangrias registradas</small></div><strong>{moeda(movimentos.sangrias)}</strong>
-        </div>
+        <label className="cash-close-value cash-close-withdrawal">
+          <span>Retirada</span>
+          <small>Valor retirado agora, além das sangrias anteriores.</small>
+          <CampoValor required aria-label="Retirada" value={retirada} onChange={setRetirada} aria-invalid={retiradaExcede}/>
+          {retiradaExcede ? <small role="alert">A retirada não pode ultrapassar o dinheiro contado.</small> : contado!=='' && retirada!=='' && <small>Dinheiro que ficará no caixa: {moeda((Math.round(Number(contado)*100)-Math.round(Number(retirada)*100))/100)}</small>}
+        </label>
       </div>
       {divergencia && <label className="cash-close-reason">Motivo da diferença<textarea required rows={2} maxLength={1000} value={observacao} onChange={event=>setObservacao(event.target.value)} placeholder="Informe o motivo da diferença na conferência."/></label>}
     </> : <>
@@ -146,6 +151,6 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
       <label>Observações<textarea rows={2} maxLength={1000} value={observacao} onChange={event => setObservacao(event.target.value)} placeholder="Informe o motivo se houver diferença." /></label>
     </>)}
     {error && <div className="pos-alert" role="alert">{error}</div>}
-    <div className="cash-close-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Continuar trabalhando</button><button type="submit" className="primary-button" disabled={saving || !resumo || !valoresPreenchidos || Boolean(session.matriz && divergencia && !observacao.trim())}>{saving ? 'Encerrando...' : 'Confirmar fechamento'}</button></div>
+    <div className="cash-close-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Continuar trabalhando</button><button type="submit" className="primary-button" disabled={saving || !resumo || !valoresPreenchidos || retiradaExcede || Boolean(session.matriz && divergencia && !observacao.trim())}>{saving ? 'Encerrando...' : 'Confirmar fechamento'}</button></div>
   </form></Dialog>;
 }

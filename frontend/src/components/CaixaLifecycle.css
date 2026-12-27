@@ -70,7 +70,7 @@
 .cash-sangria-detail { display:flex; flex-direction:column; gap:2px; padding:7px 0; border-bottom:1px solid #e2e8f0; }
 .cash-sangria-detail small { overflow-wrap:anywhere; }
 
-/* Matriz: três valores conferidos e retirada automática, em uma única tela. */
+/* Matriz: quatro valores de fechamento em uma única tela. */
 .cash-closing-test { margin: 2px 0 10px; font-size: 12px; color: #64748b; }
 .cash-closing-simple { display: grid; gap: 8px; }
 .cash-closing-simple .cash-close-value { margin: 0; padding: 9px 12px; border: 1px solid; border-radius: 8px; gap: 4px; font-size: 15px; color: #172b43; }
@@ -80,6 +80,14 @@
 .cash-closing-simple .cash-close-money { background: #ecfdf3; border-color: #76b991; color: #166534; }
 .cash-closing-simple .cash-close-orange { background: #ffedd5; border-color: #f97316; color: #9a3412; }
 .cash-closing-simple .cash-close-yellow { background: #fef3c7; border-color: #dca800; color: #713f12; }
-.cash-closing-simple .cash-close-withdrawal { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fee2e2; border-color: #f87171; color: #991b1b; }
-.cash-close-withdrawal strong { font-size: 22px; white-space: nowrap; }
+.cash-closing-simple .cash-close-withdrawal { background: #fee2e2; border-color: #f87171; color: #991b1b; }
+.cash-close-withdrawal input[aria-invalid="true"] { outline: 2px solid #b91c1c; }
 .cash-closing-form .cash-close-reason { margin: 10px 0 0; font-size: 14px; color: #991b1b; }
+
+@media (min-width: 640px) {
+  .cash-closing-simple .cash-close-value { display: grid; grid-template-columns: minmax(0,1fr) minmax(105px, 38%); align-items: center; gap: 3px 10px; }
+  .cash-closing-simple .cash-close-value > span { grid-column: 1; align-self: end; }
+  .cash-closing-simple .cash-close-value > small { grid-column: 1; align-self: start; }
+  .cash-closing-simple .cash-close-value > input { grid-column: 2; grid-row: 1 / 3; }
+  .cash-closing-simple .cash-close-withdrawal > small:last-child { grid-column: 1 / -1; }
+}

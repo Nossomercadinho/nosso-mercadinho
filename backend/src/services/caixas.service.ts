@@ -242,7 +242,7 @@ export type ResumoCaixa = {
   quantidadeVendas: number; totalVendas: number; ticketMedio?:number|null;
   porForma: { formaPagamento: string; total: number }[];
   entradasPorForma?: { formaPagamento:string;total:number }[]; recebimentosPorForma?: { formaPagamento:string;total:number }[]; totalEntradas?:number; totalAPrazo?:number; maquininhaLaranja?:number; maquininhaAmarela?:number;
-  dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>; conferidosMaquinas?: {laranja:number;amarela:number};
+  dinheiro: number; valorEsperado: number; movimentos?: { tipo: string; valor: number; motivo: string; operador: string; data: string; usuarioId: number }[]; conferidos?: Record<string, number>; conferidosMaquinas?: {laranja:number;amarela:number}; retiradaFinal?:number; saldoAposRetirada?:number;
 };
 const dataSql=(d:string)=>d.replace('T',' ').slice(0,19);
 async function recebimentosPeriodo(lojaId:number,inicio:string,fim:string){
@@ -288,7 +288,7 @@ export async function resumoSessao(sessao: any): Promise<ResumoCaixa> {
 async function comResumo(sessao: any) {
   const resumo = await resumoSessao(sessao);
   const ehMatriz = await matriz(Number(sessao.lojaId));
-  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, ticketMedio:resumo.ticketMedio, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela, conferidosMaquinas:resumo.conferidosMaquinas };
+  return { ...sessao, operador: await operadorSessao(sessao.id), conferenciaPendente: ehMatriz && sessao.status === 'ABERTO' ? await conferenciaPendente(sessao.id, sessao.abertoEm) : null, matriz: ehMatriz, modoTeste: ehMatriz && await caixaNovoPdv(sessao.id) && modoTestePdv(sessao.abertoEm), legado: ehMatriz && !await caixaNovoPdv(sessao.id), diaOperacional: diaPdv(sessao.abertoEm), caixaAnterior: diaPdv(sessao.abertoEm) !== diaPdv(), quantidadeVendas: resumo.quantidadeVendas, totalVendas: resumo.totalVendas, ticketMedio:resumo.ticketMedio, valorEsperado: resumo.valorEsperado, totalEntradas:resumo.totalEntradas, totalAPrazo:resumo.totalAPrazo, maquininhaLaranja:resumo.maquininhaLaranja, maquininhaAmarela:resumo.maquininhaAmarela, conferidosMaquinas:resumo.conferidosMaquinas, retiradaFinal:resumo.retiradaFinal, saldoAposRetirada:resumo.saldoAposRetirada };
 }
 function permiteHistoricoCompleto(usuario: UsuarioAcesso) { return usuario.permissoes.includes('caixas'); }
 async function idsLojasHistorico(usuario: UsuarioAcesso) {
@@ -534,7 +534,13 @@ export async function fecharCaixa(usuario: UsuarioAcesso, id: number, dados: any
         const esperados = totaisMaquinas(entradas);
         divergencia ||= centavosPdv(conferidosMaquinas.laranja) !== centavosPdv(esperados.maquininhaLaranja)
           || centavosPdv(conferidosMaquinas.amarela) !== centavosPdv(esperados.maquininhaAmarela);
+        // Retirada final é posterior à contagem. Não duplica sangrias já
+        // abatidas do saldo esperado, nem altera venda/recebimento/faturamento.
+        const retiradaFinal = moedaValida(dados.retiradaFinal, 'o valor da retirada no fechamento');
+        if (centavosPdv(retiradaFinal)>centavosPdv(valorContado)) throw new Error('A retirada final não pode ultrapassar o dinheiro contado no caixa.');
         resumo.conferidosMaquinas = conferidosMaquinas;
+        resumo.retiradaFinal = retiradaFinal;
+        resumo.saldoAposRetirada = (centavosPdv(valorContado)-centavosPdv(retiradaFinal))/100;
       } else {
         // Compatibilidade com o atalho antigo caso o expediente já esteja aberto.
         const conferidos: Record<string, number> = {};
