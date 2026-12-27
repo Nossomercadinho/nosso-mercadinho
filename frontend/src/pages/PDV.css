@@ -1474,3 +1474,10 @@
 .pos-wait-items > div {display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #e2e8f0;padding:6px 0;}
 .pos-wait-items b {white-space:nowrap;}
 .pos-wait-resume {background:#15803d!important;color:white!important;font-weight:800;}
+
+/* Conferência do pagamento misto, inclusive quando todo o total já foi distribuído. */
+.pos-mixed-summary { display: grid; gap: 4px; padding: 7px 9px; border: 1px solid #9cacc0; border-radius: 7px; background: #f2f6fa; color: #172b43; font-size: 14px; line-height: 1.25; }
+.pos-mixed-summary.pos-mixed-complete { color: #166534; background: #ecfdf3; border-color: #86c89d; }
+.pos-mixed-summary.pos-mixed-invalid { color: #9c2019; background: #fff1f0; border-color: #e7a49c; }
+.pos-mixed-distribution { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.pos .pos-cash label small { display: block; font-size: 12px; }

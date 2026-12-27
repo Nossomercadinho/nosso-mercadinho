@@ -2,6 +2,7 @@ import { filaVazia, enfileirarLeitura, concluirLeitura, resolverFalhaLeitura, in
 import type { LeituraPdv } from '../services/filaLeiturasPdv';
 import { instalarFocoLeitor } from '../services/focoLeitorPdv';
 import { colocarItemNoTopo } from '../services/carrinhoPdv';
+import { calcularPagamentoPdv } from '../services/pagamentosPdv';
 import { chaveVendaEmEspera, lerVendaEmEspera, guardarVendaEmEspera, retirarVendaEmEspera } from '../services/vendaEmEsperaPdv';
 import type { VendaEmEspera } from '../services/vendaEmEsperaPdv';
 import CampoValor from '../components/CampoValor';
@@ -310,6 +311,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       ),
     [itens],
   );
+
+  const pagamento = calcularPagamentoPdv(total, formaPagamento, pagamentosExtras);
 
   const quantidadeTotal = useMemo(
     () => itens.reduce((soma, item) => soma + item.quantidade, 0),
@@ -838,15 +841,9 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     if (leiturasNaoResolvidas || ean.trim()) {setErro('Conclua as leituras pendentes antes de finalizar a venda.');return;}
     if (sessao?.matriz && (!operadorConfirmado || sessao.caixaAnterior || sessao.legado || sessao.conferenciaPendente)) { setErro('Confirme o operador e a data do caixa.'); return; }
     if (!sessao) { setErro('Abra seu caixa antes de registrar a venda.'); return; }
-    const extraTotal = pagamentosExtras.reduce((s,p)=>s + Math.round(numero(p.valor)*100),0)/100;
-    const principal = Math.round((total-extraTotal)*100)/100;
-    if (pagamentosExtras.length && (principal <= 0 || formaPagamento === 'A_PRAZO' || pagamentosExtras.some(p=> !p.valor || numero(p.valor)<=0 || p.forma==='A_PRAZO' || p.forma===formaPagamento) || new Set(pagamentosExtras.map(p=>p.forma)).size !== pagamentosExtras.length)) { setErro('Confira o pagamento misto: valores positivos, formas diferentes e saldo restante.'); return; }
-    if (
-      formaPagamento === "DINHEIRO" &&
-      recebido !== "" &&
-      numero(recebido) < principal
-    ) {
-      setErro("O valor recebido é menor que o total da venda.");
+    if (pagamento.erro) { setErro(pagamento.erro); return; }
+    if (pagamento.dinheiro > 0 && recebido !== "" && Math.round(numero(recebido)*100) < Math.round(pagamento.dinheiro*100)) {
+      setErro("O valor recebido em dinheiro é menor que a parte da venda em dinheiro.");
       return;
     }
     if (!localSelecionado || !lojaId) {
@@ -899,13 +896,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             ajustePrecoId: item.ajustePrecoId,
             valorHortifruti: item.precoVariavel ? item.precoUnitario : undefined,
           })),
-          pagamentos: [
-            {
-              forma: formaPagamento,
-              valor: principal,
-            },
-            ...pagamentosExtras.map(p=>({forma:p.forma,valor:numero(p.valor)})),
-          ],
+          pagamentos: pagamento.pagamentos,
           cliente:
             formaPagamento === "A_PRAZO" && clienteSelecionado
               ? {
@@ -1111,7 +1102,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     ] as [FormaPagamento,string,'receipt'|'wallet'][] : [['CARTAO_DEBITO','Débito','receipt'],['CARTAO_CREDITO','Crédito','receipt']] as [FormaPagamento,string,'receipt'][]),
     ['A_PRAZO','A prazo','users']
   ];
-  const restante = Math.round((total - pagamentosExtras.reduce((s,p)=>s+numero(p.valor),0))*100)/100;
+  const nomeFormaPrincipal = formas.find(f=>f[0]===formaPagamento)?.[1] || formaPagamento;
+  const proximaForma = formas.find(f=>f[0]!=='A_PRAZO' && f[0]!==formaPagamento && !pagamentosExtras.some(p=>p.forma===f[0]))?.[0] || formas.find(f=>f[0]!=='A_PRAZO' && !pagamentosExtras.some(p=>p.forma===f[0]))?.[0];
   const notaDaVenda = (
     <label className="pos-sale-note">Observação da venda (opcional)<textarea rows={2} maxLength={1000} value={observacaoVenda} onChange={e=>setObservacaoVenda(e.target.value)} placeholder="Ex.: cliente procurou um produto que não temos" /></label>
   );
@@ -1129,7 +1121,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </div>
       <div className="pos-checkout-body">
         <fieldset className="pos-payment-methods" ref={paymentFieldset}>
-          <legend>Escolha o pagamento</legend>
+          <legend>{pagamentosExtras.length ? 'Forma para o saldo restante' : 'Escolha o pagamento'}</legend>
           {formas.map(([value, label, icon]) => (
             <button
               key={value}
@@ -1138,6 +1130,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               data-forma={value}
               aria-pressed={formaPagamento === value}
               onClick={() => {
+                if(value==='A_PRAZO' && pagamentosExtras.some(p=>numero(p.valor)>0) && !window.confirm('Trocar para venda a prazo e limpar os valores do pagamento misto?')) return;
                 setFormaPagamento(value); if(value==='A_PRAZO')setPagamentosExtras([]);
                 setErro("");
               }}
@@ -1150,19 +1143,23 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
         </fieldset>
         <div className="pos-payment-details">
         {sessao?.matriz && formaPagamento !== 'A_PRAZO' && <div className="pos-mixed">
-          {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label="Forma adicional" value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.filter(f=>f[0]!=='A_PRAZO').map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><CampoValor min={.01} value={p.valor} onChange={valor=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
-          <button type="button" className="secondary-button" onClick={()=>setPagamentosExtras(v=>[...v,{forma:formaPagamento==='PIX'?'DINHEIRO':'PIX',valor:''}])} disabled={pagamentosExtras.length>=5}>+ Pagamento misto</button>
-          {pagamentosExtras.length>0 && <small>Restante na forma principal: {moeda(restante)}</small>}
+          {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label={`Forma da parcela ${i+1}`} value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.filter(f=>f[0]!=='A_PRAZO').map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><CampoValor aria-label={`Valor da parcela ${i+1}`} min={.01} value={p.valor} onChange={valor=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
+          <button type="button" className="secondary-button" onClick={()=>{if(proximaForma)setPagamentosExtras(v=>[...v,{forma:proximaForma,valor:''}]);}} disabled={pagamentosExtras.length>=5 || !proximaForma}>+ Pagamento misto</button>
+          {pagamentosExtras.length>0 && <div className={`pos-mixed-summary ${pagamento.erro?'pos-mixed-invalid':pagamento.restante===0?'pos-mixed-complete':''}`} aria-live="polite">
+            {pagamento.erro ? <strong>{pagamento.erro}</strong> : pagamento.restante===0 ? <strong>✓ Pagamento completo: {moeda(total)}</strong> : <strong>Falta {moeda(pagamento.restante)} em {nomeFormaPrincipal}</strong>}
+            {!pagamento.erro && <div className="pos-mixed-distribution">{pagamento.pagamentos.map(p=><span key={p.forma}>{formas.find(f=>f[0]===p.forma)?.[1] || p.forma}: <b>{moeda(p.valor)}</b></span>)}</div>}
+          </div>}
         </div>}
-        {formaPagamento === "DINHEIRO" && (
+        {pagamento.dinheiro > 0 && (
           <div className="pos-cash">
             <label>
-              Valor recebido
+              Valor recebido em dinheiro
+              {pagamentosExtras.length>0 && <small>Parte em dinheiro: {moeda(pagamento.dinheiro)}</small>}
               <CampoValor value={recebido} onChange={setRecebido} placeholder="0,00" />
             </label>
             <div>
               <span>Troco</span>
-              <strong>{moeda(Math.max(0, numero(recebido) - restante))}</strong>
+              <strong>{moeda(Math.max(0, Math.round(numero(recebido)*100)-Math.round(pagamento.dinheiro*100))/100)}</strong>
             </div>
           </div>
         )}
