@@ -609,3 +609,10 @@
 .financeiro-baixa-erro { background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 8px; font-weight: 650; }
 .financeiro-dialog-baixa .financeiro-btn-primary { background: #15803d; color: #fff; min-height: 44px; border: 0; }
 .financeiro-dialog-baixa button:disabled { opacity: .55; cursor: not-allowed; }
+
+.financeiro-periodo-atalhos button.financeiro-atalho-pagos,
+.financeiro-consulta-baixas .financeiro-atalho-pagos {
+  background: #dcfce7; border: 1px solid #86efac; color: #166534; font-weight: 800;
+}
+.financeiro-consulta-baixas { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.financeiro-consulta-baixas strong { color: #166534; font-size: 15px; }

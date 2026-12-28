@@ -16,6 +16,7 @@ export type ContaVencimento = {
   data_vencimento: string;
   valor_original: number | string;
   valor_baixado?: number | string | null;
+  baixas_por_data?: { data: string; valor: number }[];
 };
 
 function centavos(valor: number | string | null | undefined): number {
@@ -82,6 +83,32 @@ export function aplicarBaixaConfirmada<T extends ContaVencimento & { id: number;
     status,
     status_visual: status,
     valor_baixado: Number(valorBaixado),
-    data_ultima_baixa: typeof baixa.data_ultima_baixa === 'string' ? baixa.data_ultima_baixa : conta.data_ultima_baixa
+    data_ultima_baixa: typeof baixa.data_ultima_baixa === 'string' ? baixa.data_ultima_baixa : conta.data_ultima_baixa,
+    baixas_por_data: Array.isArray(baixa.baixas_por_data) ? baixa.baixas_por_data.filter(item => item && typeof item.data === 'string' && Number.isFinite(Number(item.valor))).map(item => ({ data: item.data, valor: Number(item.valor) })) : conta.baixas_por_data
   } : conta);
+}
+
+export type CriterioPeriodoFinanceiro = 'AUTOMATICO' | 'BAIXA' | 'VENCIMENTO';
+
+export function dataNoPeriodo(data: string | null | undefined, inicio: string, fim: string): boolean {
+  const dia = String(data || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(dia) && (!inicio || dia >= inicio) && (!fim || dia <= fim);
+}
+
+export function baixasNoPeriodo(conta: ContaVencimento, inicio: string, fim: string) {
+  if (conta.status === 'CANCELADO') return [];
+  return (conta.baixas_por_data || []).filter(baixa => dataNoPeriodo(baixa.data, inicio, fim));
+}
+
+export function totalBaixasNoPeriodoCentavos(conta: ContaVencimento, inicio: string, fim: string): number {
+  return baixasNoPeriodo(conta, inicio, fim).reduce((total, baixa) => total + centavos(baixa.valor), 0);
+}
+
+export function contaNoPeriodo(conta: ContaVencimento, inicio: string, fim: string, criterio: CriterioPeriodoFinanceiro): boolean {
+  const vencimento = dataNoPeriodo(conta.data_vencimento, inicio, fim);
+  if (criterio === 'VENCIMENTO') return vencimento;
+  const houveBaixa = baixasNoPeriodo(conta, inicio, fim).some(baixa => centavos(baixa.valor) > 0);
+  if (criterio === 'BAIXA') return houveBaixa;
+  if (!inicio && !fim) return true; // histórico completo conserva até registros legados sem data de baixa.
+  return houveBaixa || ((conta.status === 'PENDENTE' || conta.status === 'CANCELADO') && vencimento);
 }

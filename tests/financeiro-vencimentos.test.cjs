@@ -10,7 +10,7 @@ const { outputText } = ts.transpileModule(fs.readFileSync(arquivo, 'utf8'), {
 });
 const mod = { exports: {} };
 new Function('exports', 'module', outputText)(mod.exports, mod);
-const { aplicarBaixaConfirmada, dataSaoPaulo, contaVencida, saldoPendenteCentavos, statusFinanceiroVisual, resumirContasVencidas } = mod.exports;
+const { aplicarBaixaConfirmada, contaNoPeriodo, totalBaixasNoPeriodoCentavos, dataSaoPaulo, contaVencida, saldoPendenteCentavos, statusFinanceiroVisual, resumirContasVencidas } = mod.exports;
 
 const hoje = '2026-12-23';
 const conta = (mudancas = {}) => ({ tipo: 'SAIDA', status: 'PENDENTE', descricao: 'Mercadorias',
@@ -81,4 +81,40 @@ test('baixa com acréscimo fica paga com data efetiva e valor pago maior que o o
   assert.equal(paga.data_ultima_baixa, '2026-12-26');
   assert.equal(saldoPendenteCentavos(paga), 0);
   assert.equal(statusFinanceiroVisual(paga, hoje), 'PAGO');
+});
+
+test('boletos pagos hoje são encontrados pela data efetiva, mesmo com vencimento anterior', () => {
+  const paga = conta({ status: 'PAGO', data_vencimento: '2026-12-03', valor_original: 100, valor_baixado: 104.30,
+    baixas_por_data: [{ data: '2026-12-28', valor: 104.30 }] });
+  const hoje = '2026-12-28';
+  assert.equal(contaNoPeriodo(paga, hoje, hoje, 'AUTOMATICO'), true);
+  assert.equal(contaNoPeriodo(paga, hoje, hoje, 'BAIXA'), true);
+  assert.equal(contaNoPeriodo(paga, hoje, hoje, 'VENCIMENTO'), false);
+  assert.equal(totalBaixasNoPeriodoCentavos(paga, hoje, hoje), 10430);
+  assert.equal(contaNoPeriodo(paga, '2026-12-26', '2026-12-26', 'BAIXA'), false);
+});
+
+test('baixas parciais em datas diferentes contam somente o movimento de cada dia', () => {
+  const paga = conta({ status: 'PAGO', valor_original: 100, valor_baixado: 105,
+    baixas_por_data: [{ data: '2026-12-26', valor: 40 }, { data: '2026-12-28', valor: 65 }] });
+  assert.equal(totalBaixasNoPeriodoCentavos(paga, '2026-12-26', '2026-12-26'), 4000);
+  assert.equal(totalBaixasNoPeriodoCentavos(paga, '2026-12-28', '2026-12-28'), 6500);
+  assert.equal(totalBaixasNoPeriodoCentavos(paga, '2026-12-26', '2026-12-28'), 10500);
+  assert.equal(contaNoPeriodo(paga, '2026-12-26', '2026-12-26', 'BAIXA'), true);
+  const parcial = { ...paga, status: 'PENDENTE', valor_baixado: 40, baixas_por_data: [{ data: '2026-12-26', valor: 40 }] };
+  assert.equal(contaNoPeriodo(parcial, '2026-12-26', '2026-12-26', 'BAIXA'), true);
+  assert.equal(saldoPendenteCentavos(parcial), 6000);
+  assert.equal(totalBaixasNoPeriodoCentavos({ ...paga, status: 'CANCELADO' }, '', ''), 0);
+});
+test('conta em aberto só aparece pela data de vencimento; baixa confirmada atualiza o filtro instantaneamente', () => {
+  const dia = '2026-12-28';
+  const pendente = conta({ id: 1, data_vencimento: dia });
+  assert.equal(contaNoPeriodo(pendente, dia, dia, 'AUTOMATICO'), true);
+  assert.equal(contaNoPeriodo(pendente, dia, dia, 'BAIXA'), false);
+  const [paga] = aplicarBaixaConfirmada([pendente], 1, {
+    id: 1, status: 'PAGO', valor_baixado: 105, data_ultima_baixa: dia,
+    baixas_por_data: [{ data: dia, valor: 105 }]
+  });
+  assert.equal(contaNoPeriodo(paga, dia, dia, 'BAIXA'), true);
+  assert.equal(totalBaixasNoPeriodoCentavos(paga, dia, dia), 10500);
 });

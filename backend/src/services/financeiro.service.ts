@@ -1152,6 +1152,7 @@ export async function buscarLancamentoFinanceiroPorId(
       ),
 
     data_ultima_baixa: baixas[0]?.data_baixa || null,
+    baixas_por_data: baixas.map(baixa => ({ data: baixa.data_baixa, valor: numeroSeguro(baixa.valor) })),
     baixas,
     historico,
   };
@@ -1305,7 +1306,7 @@ export async function listarLancamentosFinanceiros(
   const hoje =
     hojeISO();
 
-  return executarAll<any>(
+  const lancamentos = await executarAll<any>(
     `
       SELECT
         fl.*,
@@ -1402,6 +1403,28 @@ export async function listarLancamentosFinanceiros(
     `,
     parametros
   );
+  // As baixas são agregadas por data real, sem trazer observações ou dados de usuários.
+  // Apenas IDs já autorizados na listagem; lotes mantêm compatibilidade com SQLite.
+  const baixasPorId = new Map<number, { data: string; valor: number }[]>();
+  for (let inicio = 0; inicio < lancamentos.length; inicio += 400) {
+    const ids = lancamentos.slice(inicio, inicio + 400).map(item => Number(item.id));
+    const baixas = await executarAll<any>(
+      `SELECT lancamento_id, data_baixa AS data, SUM(valor) AS valor
+         FROM financeiro_baixas
+        WHERE lancamento_id IN (${ids.map(() => '?').join(',')})
+        GROUP BY lancamento_id, data_baixa
+        ORDER BY lancamento_id, data_baixa`,
+      ids
+    );
+    for (const baixa of baixas) {
+      const id = Number(baixa.lancamento_id);
+      const lista = baixasPorId.get(id) || [];
+      lista.push({ data: String(baixa.data), valor: numeroSeguro(baixa.valor) });
+      baixasPorId.set(id, lista);
+    }
+  }
+  return lancamentos.map(item => ({ ...item, baixas_por_data: baixasPorId.get(Number(item.id)) || [] }));
+
 }
 
 /*

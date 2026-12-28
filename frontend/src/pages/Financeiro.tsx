@@ -18,7 +18,9 @@ import './Financeiro.css';
 import CampoPesquisa from '../components/CampoPesquisa';
 import AlertaContasVencidas from '../components/AlertaContasVencidas';
 import AnexosConta from '../components/AnexosConta';
-import { aplicarBaixaConfirmada, contaVencida, dataSaoPaulo, resumirContasVencidas, saldoPendenteCentavos, statusFinanceiroVisual } from '../services/financeiroVencimentos';
+import { aplicarBaixaConfirmada, baixasNoPeriodo, contaNoPeriodo, contaVencida, dataNoPeriodo, dataSaoPaulo, resumirContasVencidas, saldoPendenteCentavos, statusFinanceiroVisual, totalBaixasNoPeriodoCentavos } from '../services/financeiroVencimentos';
+
+import type { CriterioPeriodoFinanceiro } from '../services/financeiroVencimentos';
 
 const API = '/api';
 
@@ -102,6 +104,7 @@ type Lancamento = {
 
   valor_baixado?: number;
   data_ultima_baixa?: string | null;
+  baixas_por_data?: { data: string; valor: number }[];
   total_anexos?: number | string;
 
   data_emissao?: string | null;
@@ -508,9 +511,10 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
   ] = useState(abrirVencidas ? 'SAIDA' : '');
 
 
-  const [dataInicio, setDataInicio] = useState(() => abrirVencidas ? '' : hojeISO().slice(0, 7) + '-01');
-  const [dataFim, setDataFim] = useState(() => abrirVencidas ? '' : hojeISO());
+  const [dataInicio, setDataInicio] = useState(() => abrirVencidas ? '' : dataSaoPaulo().slice(0, 7) + '-01');
+  const [dataFim, setDataFim] = useState(() => abrirVencidas ? '' : dataSaoPaulo());
   const [filtroUnidade, setFiltroUnidade] = useState('');
+  const [criterioPeriodo, setCriterioPeriodo] = useState<CriterioPeriodoFinanceiro>(abrirVencidas ? 'VENCIMENTO' : 'AUTOMATICO');
   const periodoInvalido = Boolean(dataInicio && dataFim && dataInicio > dataFim);
   const hojeVencimentos = dataSaoPaulo();
   const resumoVencidas = useMemo(() => resumirContasVencidas(lancamentos, hojeVencimentos), [lancamentos, hojeVencimentos]);
@@ -520,6 +524,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
     setBusca('');
     setFiltroTipo('SAIDA');
     setFiltroStatus('ATRASADO');
+    setCriterioPeriodo('VENCIMENTO');
     setDataInicio('');
     setDataFim('');
     setFiltroUnidade('');
@@ -528,22 +533,32 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
 
 
   function definirPeriodo(dias?: number) {
-    const hoje = new Date();
-    if (dias === undefined) hoje.setDate(1);
-    else hoje.setDate(hoje.getDate() - dias + 1);
-    const inicio = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
-    setDataInicio(inicio); setDataFim(hojeISO());
+    const hoje = dataSaoPaulo();
+    const inicio = new Date(hoje + 'T00:00:00Z');
+    if (dias === undefined) inicio.setUTCDate(1);
+    else inicio.setUTCDate(inicio.getUTCDate() - dias + 1);
+    setDataInicio(inicio.toISOString().slice(0, 10)); setDataFim(hoje);
   }
+
+  function mostrarSaidasPagasHoje() {
+    const hoje = dataSaoPaulo();
+    setDataInicio(hoje);
+    setDataFim(hoje);
+    setCriterioPeriodo('BAIXA');
+    setFiltroTipo('SAIDA');
+    setFiltroStatus('');
+    setBusca('');
+    tabelaContas.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const lancamentosDaUnidade = useMemo(() =>
+    lancamentos.filter(item => !filtroUnidade || String(item.loja_id) === filtroUnidade),
+    [lancamentos, filtroUnidade]);
 
   const lancamentosDoPeriodo = useMemo(() => {
     if (periodoInvalido) return [];
-    return lancamentos.filter(item => {
-      const data = String(item.data_vencimento).slice(0, 10);
-      return (!dataInicio || data >= dataInicio) &&
-        (!dataFim || data <= dataFim) &&
-        (!filtroUnidade || String(item.loja_id) === filtroUnidade);
-    });
-  }, [lancamentos, dataInicio, dataFim, filtroUnidade, periodoInvalido]);
+    return lancamentosDaUnidade.filter(item => contaNoPeriodo(item, dataInicio, dataFim, criterioPeriodo));
+  }, [lancamentosDaUnidade, dataInicio, dataFim, criterioPeriodo, periodoInvalido]);
 
   const lancamentosFiltrados =
     useMemo(() => {
@@ -567,6 +582,8 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
               lancamento.usuario_nome,
               lancamento.observacao,
               lancamento.valor_original,
+              lancamento.valor_baixado,
+              ...baixasNoPeriodo(lancamento, dataInicio, dataFim).map(baixa => dataBR(baixa.data.slice(0, 10))),
               dataBR(
                 lancamento.data_vencimento
               ),
@@ -610,6 +627,8 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
       filtroTipo,
       filtroStatus,
       hojeVencimentos,
+      dataInicio,
+      dataFim,
     ]);
 
   const resumoVisual = useMemo(() => {
@@ -621,13 +640,13 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
     let quantidadeAPagar = 0;
     const entradasPorLoja = new Map<number, number>();
 
-    for (const item of lancamentosDoPeriodo) {
+    for (const item of periodoInvalido ? [] : lancamentosDaUnidade) {
       if (item.status === 'CANCELADO') continue;
 
       const original = Math.round(Number(item.valor_original || 0) * 100);
       const baixado = Math.round(Number(item.valor_baixado || 0) * 100);
       const liquidado = item.status === 'PAGO' || item.status === 'RECEBIDO';
-      const realizado = liquidado && baixado === 0 ? original : baixado;
+      const realizado = totalBaixasNoPeriodoCentavos(item, dataInicio, dataFim);
 
       if (tipoVisualLancamento(item) === 'ENTRADA') {
         if (realizado > 0) {
@@ -641,8 +660,8 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
           saidas += realizado;
           quantidadeSaidas++;
         }
-        const emAberto = original - realizado;
-        if (!liquidado && emAberto > 0) {
+        const emAberto = original - baixado;
+        if (!liquidado && emAberto > 0 && dataNoPeriodo(item.data_vencimento, dataInicio, dataFim)) {
           aPagar += emAberto;
           quantidadeAPagar++;
         }
@@ -659,7 +678,11 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
       quantidadeAPagar,
       entradasPorLoja,
     };
-  }, [lancamentosDoPeriodo]);
+  }, [lancamentosDaUnidade, dataInicio, dataFim, periodoInvalido]);
+
+  const totalSaidasFiltradas = useMemo(() => lancamentosFiltrados.reduce((total, item) =>
+    tipoVisualLancamento(item) === 'SAIDA' ? total + totalBaixasNoPeriodoCentavos(item, dataInicio, dataFim) : total, 0) / 100,
+    [lancamentosFiltrados, dataInicio, dataFim]);
 
   const entradasPorUnidade = lojasAutorizadas
     .filter(loja => !filtroUnidade || String(loja.id) === filtroUnidade)
@@ -3222,17 +3245,23 @@ Os totais do Financeiro serão recalculados.`
       ====================================================== */}
 
       <section className="financeiro-periodo" aria-label="Período e unidades">
-        <div><h2>Visão financeira</h2><p>Selecione o período por vencimento ou data de fechamento.</p></div>
+        <div><h2>Visão financeira</h2><p>As entradas e saídas realizadas são apuradas pela data efetiva da baixa. Contas em aberto, pelo vencimento.</p></div>
         <div className="financeiro-periodo-campos">
           {acessoGerencial && <label>Unidades<select aria-label="Unidades do resumo" value={filtroUnidade} onChange={e => setFiltroUnidade(e.target.value)}>
             <option value="">Todas as unidades</option>
             {lojasAutorizadas.map(loja => <option key={loja.id} value={loja.id}>{loja.nome}</option>)}
           </select></label>}
+          <label>Consultar por<select aria-label="Consultar por" value={criterioPeriodo} onChange={e => setCriterioPeriodo(e.target.value as CriterioPeriodoFinanceiro)}>
+            <option value="AUTOMATICO">Pagamentos e vencimentos</option>
+            <option value="BAIXA">Data do pagamento/recebimento</option>
+            <option value="VENCIMENTO">Data de vencimento</option>
+          </select></label>
           <label>Data inicial<input aria-label="Data inicial" type="date" value={dataInicio} onChange={e => setDataInicio(e.target.value)} /></label>
           <label>Data final<input aria-label="Data final" type="date" value={dataFim} onChange={e => setDataFim(e.target.value)} /></label>
         </div>
         <div className="financeiro-periodo-atalhos">
           <button type="button" onClick={() => definirPeriodo(1)}>Hoje</button>
+          <button type="button" className="financeiro-atalho-pagos" onClick={mostrarSaidasPagasHoje}>✓ Saídas pagas hoje</button>
           <button type="button" onClick={() => definirPeriodo(7)}>Últimos 7 dias</button>
           <button type="button" onClick={() => definirPeriodo()}>Este mês</button>
           <button type="button" onClick={() => { setDataInicio(''); setDataFim(''); }}>Todo o período</button>
@@ -3276,7 +3305,7 @@ Os totais do Financeiro serão recalculados.`
           <div className="financeiro-card financeiro-card-modelo">
             <div className="financeiro-card-icone total">☷</div>
             <div>
-              <span>Contas a pagar</span>
+              <span>Contas a pagar (por vencimento)</span>
               <strong>{moeda(resumoVisual.aPagar)}</strong>
               <small>{resumoVisual.quantidadeAPagar} contas em aberto</small>
             </div>
@@ -4253,6 +4282,12 @@ Os totais do Financeiro serão recalculados.`
           TABELA
       ====================================================== */}
 
+      <div className="financeiro-consulta-baixas">
+        <button type="button" className="financeiro-btn-secundario financeiro-atalho-pagos" onClick={mostrarSaidasPagasHoje}>✓ Saídas pagas hoje</button>
+        {criterioPeriodo !== 'VENCIMENTO' && filtroTipo === 'SAIDA' && (
+          <strong>Pagamentos no período: {moeda(totalSaidasFiltradas)}</strong>
+        )}
+      </div>
       <div className="financeiro-tabela" ref={tabelaContas}>
 
         <table className="mobile-record-table">
@@ -4332,6 +4367,10 @@ Os totais do Financeiro serão recalculados.`
                 const saldoPendente = saldoPendenteCentavos(lancamento);
                 const valorPago = Number(lancamento.valor_baixado || 0);
                 const acrescimoPago = Math.max(0, Math.round((valorPago - Number(lancamento.valor_original)) * 100) / 100);
+                const baixasPeriodo = baixasNoPeriodo(lancamento, dataInicio, dataFim);
+                const valorNoPeriodo = totalBaixasNoPeriodoCentavos(lancamento, dataInicio, dataFim) / 100;
+                const mostrarValorPeriodo = criterioPeriodo !== 'VENCIMENTO' && valorNoPeriodo > 0;
+                const datasBaixas = Array.from(new Set(baixasPeriodo.map(baixa => baixa.data.slice(0, 10)))).sort();
 
 
                 return (
@@ -4407,13 +4446,16 @@ Os totais do Financeiro serão recalculados.`
                           ? '+ '
                           : '- '}
                         {moeda(
-                          liquidada && valorPago > 0 ? valorPago : lancamento.valor_original
+                          mostrarValorPeriodo ? valorNoPeriodo : liquidada && valorPago > 0 ? valorPago : lancamento.valor_original
                         )}
                       </strong>
+                      {mostrarValorPeriodo && valorNoPeriodo !== valorPago && <small>Total já baixado (todas as datas): {moeda(valorPago)}</small>}
                       {liquidada && acrescimoPago > 0 && (
                         <small>Original: {moeda(lancamento.valor_original)} · Acréscimo: {moeda(acrescimoPago)}</small>
                       )}
-                      {liquidada && lancamento.data_ultima_baixa && (
+                      {mostrarValorPeriodo ? (
+                        <small>{lancamento.tipo === 'SAIDA' ? 'Pago' : 'Recebido'} no período: {datasBaixas.map(dataBR).join(', ')}</small>
+                      ) : liquidada && lancamento.data_ultima_baixa && (
                         <small>{lancamento.tipo === 'SAIDA' ? 'Pago' : 'Recebido'} em {dataBR(lancamento.data_ultima_baixa.slice(0, 10))}</small>
                       )}
                       {saldoPendente > 0 && Number(lancamento.valor_baixado || 0) > 0 && (
