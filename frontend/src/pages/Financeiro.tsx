@@ -18,7 +18,7 @@ import './Financeiro.css';
 import CampoPesquisa from '../components/CampoPesquisa';
 import AlertaContasVencidas from '../components/AlertaContasVencidas';
 import AnexosConta from '../components/AnexosConta';
-import { contaVencida, dataSaoPaulo, resumirContasVencidas, statusFinanceiroVisual } from '../services/financeiroVencimentos';
+import { aplicarBaixaConfirmada, contaVencida, dataSaoPaulo, resumirContasVencidas, saldoPendenteCentavos, statusFinanceiroVisual } from '../services/financeiroVencimentos';
 
 const API = '/api';
 
@@ -276,8 +276,13 @@ export default function Financeiro({ abrirVencidas = false }: { abrirVencidas?: 
 function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVencidas }: { abrirHistorico: () => void; abrirImplantacao: () => void; abrirVencidas: boolean }) {
   const { lojaAtiva, lojas: lojasAutorizadas, selecionarLoja } = useLoja();
   const cargaFinanceiro = useRef(0);
+  const escopoListaFinanceiro = useRef('');
+  const baixasEmAndamento = useRef(new Set<number>());
+  const [baixandoIds, setBaixandoIds] = useState<Set<number>>(new Set());
   const [contaAnexos, setContaAnexos] = useState<Lancamento | null>(null);
   const idLojaAtiva = lojaAtiva ? String(lojaAtiva.id) : '';
+  const lojaAtualRef = useRef(idLojaAtiva);
+  lojaAtualRef.current = idLojaAtiva;
   const usuario =
     useMemo<Usuario | null>(() => {
       try {
@@ -952,6 +957,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
   }
 
   async function carregarLancamentos() {
+    const escopo = acessoGerencial ? 'consolidado' : idLojaAtiva;
     const carga = ++cargaFinanceiro.current;
     try {
       const lista: Lancamento[] = [];
@@ -959,16 +965,22 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
       do {
         const parametros = new URLSearchParams({ limite: '2000', offset: String(lista.length) });
         if (acessoGerencial) parametros.set('consolidado', '1');
-        const resposta = await fetchAutenticado(`${API}/financeiro?${parametros}`);
+        const resposta = await fetchAutenticado(`${API}/financeiro?${parametros}`, { cache: 'no-store' });
+        if ((resposta.status === 401 || resposta.status === 403) && carga === cargaFinanceiro.current) {
+          escopoListaFinanceiro.current = '';
+        }
         const dados = await resposta.json();
         if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Erro ao carregar Financeiro.');
         pagina = dados.lancamentos || [];
         lista.push(...pagina);
       } while (pagina.length === 2000 && carga === cargaFinanceiro.current);
-      if (carga === cargaFinanceiro.current) setLancamentos(lista);
+      if (carga === cargaFinanceiro.current && (acessoGerencial || lojaAtualRef.current === idLojaAtiva)) {
+        escopoListaFinanceiro.current = escopo;
+        setLancamentos(lista);
+      }
     } catch (error) {
-      if (carga === cargaFinanceiro.current) {
-        setLancamentos([]);
+      if (carga === cargaFinanceiro.current && (acessoGerencial || lojaAtualRef.current === idLojaAtiva)) {
+        if (escopoListaFinanceiro.current !== escopo || !escopo) setLancamentos([]);
         setErro(error instanceof Error ? error.message : 'Não foi possível acessar o Financeiro.');
       }
     }
@@ -1684,6 +1696,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
   async function darBaixa(
     lancamento: Lancamento
   ) {
+    if (baixasEmAndamento.current.has(lancamento.id) || lancamento.status !== 'PENDENTE') return;
     const saldo =
       Number(
         lancamento.valor_original
@@ -1739,6 +1752,10 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
       return;
     }
 
+    baixasEmAndamento.current.add(lancamento.id);
+    setBaixandoIds(new Set(baixasEmAndamento.current));
+    setErro('');
+    setMensagem('');
     try {
       const resposta =
         await fetchAutenticado(
@@ -1773,26 +1790,36 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
       const dados =
         await resposta.json();
 
-      if (!resposta.ok) {
+      if (!resposta.ok || !dados.sucesso) {
         throw new Error(
           dados.erro ||
           'Erro ao realizar baixa.'
         );
       }
 
-      setMensagem(
-        lancamento.tipo ===
-        'SAIDA'
-          ? 'Pagamento registrado.'
-          : 'Recebimento registrado.'
-      );
+      const confirmado = aplicarBaixaConfirmada([lancamento], lancamento.id, dados.lancamento)[0];
+      if (confirmado === lancamento) {
+        if (acessoGerencial || lojaAtualRef.current === idLojaAtiva) await recarregarDadosFinanceiros();
+        throw new Error('Baixa enviada. Confira o status atualizado antes de registrar outro pagamento.');
+      }
 
-      await recarregarDadosFinanceiros();
+      if (acessoGerencial || lojaAtualRef.current === idLojaAtiva) {
+        // Uma leitura iniciada antes da confirmação não pode restaurar o status antigo.
+        ++cargaFinanceiro.current;
+        setLancamentos(atuais => aplicarBaixaConfirmada(atuais, lancamento.id, dados.lancamento));
+        setMensagem(confirmado.status === 'PENDENTE'
+          ? 'Baixa parcial registrada. O saldo restante continua em aberto.'
+          : lancamento.tipo === 'SAIDA' ? 'Pagamento registrado.' : 'Recebimento registrado.');
+        await recarregarDadosFinanceiros();
+      }
     } catch (error: any) {
       setErro(
         error?.message ||
         'Erro ao realizar baixa.'
       );
+    } finally {
+      baixasEmAndamento.current.delete(lancamento.id);
+      setBaixandoIds(new Set(baixasEmAndamento.current));
     }
   }
 
@@ -4334,6 +4361,9 @@ Os totais do Financeiro serão recalculados.`
 
                 const vencida = contaVencida(lancamento, hojeVencimentos);
                 const status = statusFinanceiroVisual(lancamento, hojeVencimentos);
+                const liquidada = lancamento.status === 'PAGO' || lancamento.status === 'RECEBIDO';
+                const baixando = baixandoIds.has(lancamento.id);
+                const saldoPendente = saldoPendenteCentavos(lancamento);
 
 
                 return (
@@ -4341,7 +4371,7 @@ Os totais do Financeiro serão recalculados.`
                     key={
                       lancamento.id
                     }
-                    className={`${tipoVisualLancamento(lancamento) === 'ENTRADA' ? 'financeiro-linha-entrada' : 'financeiro-linha-saida'}${vencida ? ' financeiro-linha-vencida' : ''}`}
+                    className={`${tipoVisualLancamento(lancamento) === 'ENTRADA' ? 'financeiro-linha-entrada' : 'financeiro-linha-saida'}${liquidada ? ' financeiro-linha-liquidada' : vencida ? ' financeiro-linha-vencida' : ''}`}
                   >
                     <td data-label="Vencimento">
                       <strong>
@@ -4400,7 +4430,7 @@ Os totais do Financeiro serão recalculados.`
                       <strong
                         style={{
                           color:
-                            tipoVisualLancamento(lancamento) === 'ENTRADA'
+                            liquidada || tipoVisualLancamento(lancamento) === 'ENTRADA'
                               ? '#15803d'
                               : '#b91c1c',
                         }}
@@ -4412,6 +4442,9 @@ Os totais do Financeiro serão recalculados.`
                           lancamento.valor_original
                         )}
                       </strong>
+                      {saldoPendente > 0 && Number(lancamento.valor_baixado || 0) > 0 && (
+                        <small>Saldo: {moeda(saldoPendente / 100)}</small>
+                      )}
                     </td>
 
                     <td data-label="Status">
@@ -4440,18 +4473,16 @@ Os totais do Financeiro serão recalculados.`
                         {lancamento.status ===
                           'PENDENTE' && (
                           <button
+                            type="button"
                             className="financeiro-btn-baixa"
+                            disabled={baixando}
                             onClick={() =>
                               darBaixa(
                                 lancamento
                               )
                             }
                           >
-                            {lancamento.tipo ===
-                            'SAIDA'
-                              ? 'Pagar'
-                              : 'Receber'
-                            }
+                            {baixando ? 'Registrando...' : lancamento.tipo === 'SAIDA' ? 'Pagar' : 'Receber'}
                           </button>
                         )}
 

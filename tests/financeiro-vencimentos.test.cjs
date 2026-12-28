@@ -10,7 +10,7 @@ const { outputText } = ts.transpileModule(fs.readFileSync(arquivo, 'utf8'), {
 });
 const mod = { exports: {} };
 new Function('exports', 'module', outputText)(mod.exports, mod);
-const { dataSaoPaulo, contaVencida, saldoPendenteCentavos, statusFinanceiroVisual, resumirContasVencidas } = mod.exports;
+const { aplicarBaixaConfirmada, dataSaoPaulo, contaVencida, saldoPendenteCentavos, statusFinanceiroVisual, resumirContasVencidas } = mod.exports;
 
 const hoje = '2026-12-23';
 const conta = (mudancas = {}) => ({ tipo: 'SAIDA', status: 'PENDENTE', descricao: 'Mercadorias',
@@ -42,4 +42,32 @@ test('status visual acompanha a data local e ignora marcação antiga do servido
   assert.equal(statusFinanceiroVisual(conta({ status_visual: 'PENDENTE' }), hoje), 'ATRASADO');
   assert.equal(statusFinanceiroVisual(conta({ status: 'PAGO', status_visual: 'ATRASADO' }), hoje), 'PAGO');
   assert.equal(statusFinanceiroVisual(conta({ status: 'CANCELADO', status_visual: 'ATRASADO' }), hoje), 'CANCELADO');
+});
+
+
+test('baixa integral confirmada sai imediatamente das vencidas e preserva histórico e anexos', () => {
+  const original = conta({ id: 10, status_visual: 'ATRASADO', total_anexos: 2 });
+  const outra = conta({ id: 11 });
+  const atualizadas = aplicarBaixaConfirmada([original, outra], 10, { id: 10, status: 'PAGO', valor_baixado: 100 });
+  assert.equal(statusFinanceiroVisual(atualizadas[0], hoje), 'PAGO');
+  assert.equal(contaVencida(atualizadas[0], hoje), false);
+  assert.equal(atualizadas[0].total_anexos, 2);
+  assert.equal(atualizadas[1], outra);
+  assert.deepEqual(resumirContasVencidas(atualizadas, hoje), { quantidade: 1, saldo: 100 });
+  assert.equal(original.status, 'PENDENTE');
+});
+
+test('baixa parcial confirmada mantém a conta vencida pelo saldo restante', () => {
+  const [parcial] = aplicarBaixaConfirmada([conta({ id: 10 })], 10, { id: 10, status: 'PENDENTE', valor_baixado: '40.15' });
+  assert.equal(statusFinanceiroVisual(parcial, hoje), 'ATRASADO');
+  assert.equal(saldoPendenteCentavos(parcial), 5985);
+  assert.deepEqual(resumirContasVencidas([parcial], hoje), { quantidade: 1, saldo: 59.85 });
+});
+
+test('resposta ausente, inválida ou de outra conta não marca o pagamento', () => {
+  const lista = [conta({ id: 10 })];
+  for (const retorno of [null, {}, { id: 11, status: 'PAGO', valor_baixado: 100 },
+    { id: 10, status: 'PAGO' }, { id: 10, status: 'PAGO', valor_baixado: 'erro' }]) {
+    assert.equal(aplicarBaixaConfirmada(lista, 10, retorno), lista);
+  }
 });

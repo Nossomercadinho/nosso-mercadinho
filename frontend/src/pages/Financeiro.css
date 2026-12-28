@@ -570,3 +570,25 @@
   font-weight: 750;
   letter-spacing: .02em;
 }
+
+
+/* Baixas confirmadas permanecem no histórico, destacadas em verde. */
+.app-content .financeiro-redesign .financeiro-tabela table.mobile-record-table > tbody > tr.financeiro-linha-liquidada {
+  background: #dcfce7;
+  border-left: 5px solid #16a34a;
+}
+.app-content .financeiro-redesign .financeiro-tabela table.mobile-record-table > tbody > tr.financeiro-linha-liquidada:hover {
+  background: #bbf7d0;
+}
+.app-content .financeiro-redesign .financeiro-tabela table.mobile-record-table > tbody > tr.financeiro-linha-liquidada > td {
+  border-bottom-color: #86efac;
+}
+.app-content .financeiro-redesign .financeiro-tabela table.mobile-record-table .financeiro-status.pago,
+.app-content .financeiro-redesign .financeiro-tabela table.mobile-record-table .financeiro-status.recebido {
+  background: #15803d;
+  color: #fff;
+}
+.financeiro-btn-baixa:disabled {
+  cursor: wait;
+  opacity: .65;
+}

@@ -61,3 +61,26 @@ export function resumirContasVencidas(contas: ContaVencimento[], hoje = dataSaoP
 }
 
 export type ResumoContasVencidas = ReturnType<typeof resumirContasVencidas>;
+
+
+/** A baixa só muda a lista depois de confirmada pelo servidor.
+ * Preserva campos da listagem que não existem no retorno de detalhe. */
+export function aplicarBaixaConfirmada<T extends ContaVencimento & { id: number; valor_baixado?: number }>(
+  contas: T[], id: number, confirmado: unknown,
+): T[] {
+  if (!confirmado || typeof confirmado !== 'object') return contas;
+  const baixa = confirmado as Record<string, unknown>;
+  const status = baixa.status;
+  const valorBaixado = baixa.valor_baixado;
+  if (Number(baixa.id) !== id ||
+      (status !== 'PENDENTE' && status !== 'PAGO' && status !== 'RECEBIDO') ||
+      (typeof valorBaixado !== 'number' && typeof valorBaixado !== 'string') ||
+      String(valorBaixado).trim() === '' || !Number.isFinite(Number(valorBaixado)) ||
+      Number(valorBaixado) < 0) return contas;
+  return contas.map(conta => conta.id === id ? {
+    ...conta,
+    status,
+    status_visual: status,
+    valor_baixado: Number(valorBaixado)
+  } : conta);
+}
