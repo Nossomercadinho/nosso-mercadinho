@@ -1,3 +1,4 @@
+import { validarBaixaFinanceira } from '../domain/baixa-financeira';
 import { normalizarBusca } from '../domain/busca-texto';
 import { textoBuscaSql } from '../database/busca-texto-sql';
 import { comBloqueioBanco } from './caixas.service';
@@ -1150,6 +1151,7 @@ export async function buscarLancamentoFinanceiroPorId(
         )
       ),
 
+    data_ultima_baixa: baixas[0]?.data_baixa || null,
     baixas,
     historico,
   };
@@ -1335,6 +1337,7 @@ export async function listarLancamentosFinanceiros(
           ),
           0
         ) AS valor_baixado,
+        (SELECT MAX(fb.data_baixa) FROM financeiro_baixas fb WHERE fb.lancamento_id = fl.id) AS data_ultima_baixa,
 
         CASE
 
@@ -1632,68 +1635,29 @@ async function registrarBaixaFinanceiraImpl(
   lancamentoId: number,
   dados: RegistrarBaixaPayload
 ) {
-  const lancamento =
-    await buscarLancamentoFinanceiroPorId(
-      lancamentoId
-    );
-  exigirEdicaoNaOrigem(lancamento);
-
-  if (
-    lancamento.status ===
-    'CANCELADO'
-  ) {
-    throw new Error(
-      'Não é possível baixar um lançamento cancelado.'
-    );
-  }
-
-  if (
-    lancamento.status ===
-      'PAGO' ||
-    lancamento.status ===
-      'RECEBIDO'
-  ) {
-    throw new Error(
-      'Este lançamento já está totalmente baixado.'
-    );
-  }
-
-  const valor =
-    numeroSeguro(
-      dados.valor
-    );
-
-  if (valor <= 0) {
-    throw new Error(
-      'Informe um valor de baixa maior que zero.'
-    );
-  }
-
-  const saldoAtual =
-    numeroSeguro(
-      lancamento.saldo_aberto
-    );
-
-  if (
-    valor >
-    saldoAtual + 0.009
-  ) {
-    throw new Error(
-      `O valor informado é maior que o saldo em aberto de R$ ${saldoAtual.toFixed(2)}.`
-    );
-  }
-
-  if (!dados.dataBaixa) {
-    throw new Error(
-      'Informe a data do pagamento/recebimento.'
-    );
-  }
-
-  await executarRun(
-    'BEGIN TRANSACTION'
-  );
-
+  await executarRun('BEGIN TRANSACTION');
   try {
+    const lancamento = await buscarLancamentoFinanceiroPorId(lancamentoId);
+    exigirEdicaoNaOrigem(lancamento);
+
+    if (lancamento.status === 'CANCELADO') {
+      throw new Error('Não é possível baixar um lançamento cancelado.');
+    }
+    if (lancamento.status === 'PAGO' || lancamento.status === 'RECEBIDO') {
+      throw new Error('Este lançamento já está totalmente baixado.');
+    }
+    if (lancamento.status !== 'PENDENTE') {
+      throw new Error('Lançamento não está pendente.');
+    }
+
+    const { valor, acrescimo } = validarBaixaFinanceira(
+      lancamento.tipo, dados.valor, lancamento.saldo_aberto, dados.dataBaixa
+    );
+    const observacao = [
+      limparTexto(dados.observacao),
+      acrescimo > 0 ? `Acréscimo informado no pagamento (juros/multa): R$ ${acrescimo.toFixed(2).replace('.', ',')}.` : null,
+    ].filter(Boolean).join(' ') || null;
+
     await executarRun(
       `
         INSERT INTO financeiro_baixas (
@@ -1715,9 +1679,7 @@ async function registrarBaixaFinanceiraImpl(
           dados.formaPagamento
         ),
 
-        limparTexto(
-          dados.observacao
-        ),
+        observacao,
 
         dados.usuarioId ||
           null,
@@ -1746,10 +1708,7 @@ async function registrarBaixaFinanceiraImpl(
       );
 
     const quitado =
-      totalBaixado + 0.009 >=
-      numeroSeguro(
-        lancamento.valor_original
-      );
+      Math.round(totalBaixado * 100) >= Math.round(numeroSeguro(lancamento.valor_original) * 100);
 
     if (quitado) {
       const novoStatus =
@@ -1805,7 +1764,7 @@ async function registrarBaixaFinanceiraImpl(
         : 'RECEBIMENTO',
 
       quitado
-        ? 'Baixa integral realizada.'
+        ? acrescimo > 0 ? `Baixa integral realizada com acréscimo de R$ ${acrescimo.toFixed(2).replace('.', ',')}. Pagamento em ${dados.dataBaixa}.` : 'Baixa integral realizada.'
         : 'Baixa parcial realizada.',
 
       null,

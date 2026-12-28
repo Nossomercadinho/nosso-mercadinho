@@ -128,8 +128,16 @@ test('API real PostgreSQL: autenticação, lojas, cadastros, estoque, PDV, créd
   await t.test('financeiro cria/baixa e filtra por loja; recebimento a prazo atualiza disponível',async()=>{
     await request('/financeiro',loja2,'POST',{tipo:'SAIDA',fornecedorId:supplier.id,descricao:'Compra PG',valorOriginal:30,dataVencimento:'2026-10-15'},201);
     const lancamento=(await request('/financeiro',loja2)).lancamentos.find(l=>l.descricao==='Compra PG');assert.equal(lancamento.valor_original,30);
-    await request(`/financeiro/${lancamento.id}/baixas`,loja2,'POST',{valor:30,dataBaixa:'2026-10-15',formaPagamento:'PIX'});
-    assert.equal((await request(`/financeiro/${lancamento.id}`,loja2)).lancamento.status,'PAGO');
+    const parcial=(await request(`/financeiro/${lancamento.id}/baixas`,loja2,'POST',{valor:10,dataBaixa:'2026-10-15',formaPagamento:'PIX'})).lancamento;
+    assert.equal(parcial.status,'PENDENTE');assert.equal(parcial.saldo_aberto,20);
+    const quitada=(await request(`/financeiro/${lancamento.id}/baixas`,loja2,'POST',{valor:21.25,dataBaixa:'2026-10-16',formaPagamento:'PIX'})).lancamento;
+    assert.equal(quitada.status,'PAGO');assert.equal(quitada.valor_original,30);assert.equal(quitada.valor_baixado,31.25);assert.equal(quitada.saldo_aberto,0);
+    assert.equal(quitada.data_ultima_baixa,'2026-10-16');assert.match(quitada.baixas[0].observacao,/1,25/);
+    await request(`/financeiro/${lancamento.id}/baixas`,loja2,'POST',{valor:21.25,dataBaixa:'2026-10-16',formaPagamento:'PIX'},400);
+    const conferida=(await request(`/financeiro/${lancamento.id}`,loja2)).lancamento;
+    assert.equal(conferida.status,'PAGO');assert.equal(conferida.valor_baixado,31.25);assert.equal(conferida.baixas.length,2);
+    const listada=(await request('/financeiro',loja2)).lancamentos.find(l=>l.id===lancamento.id);
+    assert.equal(listada.status,'PAGO');assert.equal(listada.valor_baixado,31.25);assert.equal(listada.data_ultima_baixa,'2026-10-16');
     await request(`/financeiro/${lancamento.id}`,1,'GET',undefined,403);
     const detail=await request(`/clientes-prazo/${customer.id}`,loja2);assert.equal(detail.contas[0].saldo,10);
     await request(`/clientes-prazo/contas/${detail.contas[0].id}/recebimentos`,loja2,'POST',{valor:5,formaPagamento:'PIX'},201);

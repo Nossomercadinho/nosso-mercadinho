@@ -71,3 +71,14 @@ test('resposta ausente, inválida ou de outra conta não marca o pagamento', () 
     assert.equal(aplicarBaixaConfirmada(lista, 10, retorno), lista);
   }
 });
+
+test('baixa com acréscimo fica paga com data efetiva e valor pago maior que o original', () => {
+  const [paga] = aplicarBaixaConfirmada([conta({ id: 20 })], 20, {
+    id: 20, status: 'PAGO', valor_baixado: 106.23, data_ultima_baixa: '2026-12-26'
+  });
+  assert.equal(paga.valor_original, 100);
+  assert.equal(paga.valor_baixado, 106.23);
+  assert.equal(paga.data_ultima_baixa, '2026-12-26');
+  assert.equal(saldoPendenteCentavos(paga), 0);
+  assert.equal(statusFinanceiroVisual(paga, hoje), 'PAGO');
+});

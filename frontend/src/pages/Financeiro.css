@@ -592,3 +592,20 @@
   cursor: wait;
   opacity: .65;
 }
+
+.financeiro-dialog-baixa {
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  margin: auto; padding: 24px; border: 1px solid #cbd5e1; border-radius: 14px;
+  color: #0f172a; background: #fff; box-shadow: 0 20px 60px #0f172a33;
+}
+.financeiro-dialog-baixa::backdrop { background: #0f172a99; }
+.financeiro-dialog-baixa h2 { font-size: 22px; margin: 0 0 6px; }
+.financeiro-dialog-baixa p { margin: 8px 0; font-size: 14px; }
+.financeiro-dialog-baixa label { display: flex; flex-direction: column; gap: 7px; margin-top: 16px; font-weight: 700; font-size: 14px; }
+.financeiro-dialog-baixa label input { font-size: 18px; min-height: 46px; }
+.financeiro-baixa-resumo, .financeiro-baixa-acrescimo { display: flex; flex-direction: column; gap: 6px; background: #f1f5f9; border-radius: 9px; padding: 12px; margin-top: 14px; }
+.financeiro-baixa-resumo strong { font-size: 23px; }
+.financeiro-baixa-acrescimo { color: #166534; background: #dcfce7; border: 1px solid #86efac; font-size: 14px; }
+.financeiro-baixa-erro { background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 8px; font-weight: 650; }
+.financeiro-dialog-baixa .financeiro-btn-primary { background: #15803d; color: #fff; min-height: 44px; border: 0; }
+.financeiro-dialog-baixa button:disabled { opacity: .55; cursor: not-allowed; }

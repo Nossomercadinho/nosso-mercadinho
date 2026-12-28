@@ -65,7 +65,7 @@ export type ResumoContasVencidas = ReturnType<typeof resumirContasVencidas>;
 
 /** A baixa só muda a lista depois de confirmada pelo servidor.
  * Preserva campos da listagem que não existem no retorno de detalhe. */
-export function aplicarBaixaConfirmada<T extends ContaVencimento & { id: number; valor_baixado?: number }>(
+export function aplicarBaixaConfirmada<T extends ContaVencimento & { id: number; valor_baixado?: number; data_ultima_baixa?: string | null }>(
   contas: T[], id: number, confirmado: unknown,
 ): T[] {
   if (!confirmado || typeof confirmado !== 'object') return contas;
@@ -81,6 +81,7 @@ export function aplicarBaixaConfirmada<T extends ContaVencimento & { id: number;
     ...conta,
     status,
     status_visual: status,
-    valor_baixado: Number(valorBaixado)
+    valor_baixado: Number(valorBaixado),
+    data_ultima_baixa: typeof baixa.data_ultima_baixa === 'string' ? baixa.data_ultima_baixa : conta.data_ultima_baixa
   } : conta);
 }

@@ -101,6 +101,7 @@ type Lancamento = {
   observacao?: string | null;
 
   valor_baixado?: number;
+  data_ultima_baixa?: string | null;
   total_anexos?: number | string;
 
   data_emissao?: string | null;
@@ -279,6 +280,14 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
   const escopoListaFinanceiro = useRef('');
   const baixasEmAndamento = useRef(new Set<number>());
   const [baixandoIds, setBaixandoIds] = useState<Set<number>>(new Set());
+  const [baixaConta, setBaixaConta] = useState<Lancamento | null>(null);
+  const [baixaValor, setBaixaValor] = useState('');
+  const [baixaData, setBaixaData] = useState('');
+  const [baixaErro, setBaixaErro] = useState('');
+  const baixaDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (baixaConta && baixaDialog.current && !baixaDialog.current.open) baixaDialog.current.showModal();
+  }, [baixaConta]);
   const [contaAnexos, setContaAnexos] = useState<Lancamento | null>(null);
   const idLojaAtiva = lojaAtiva ? String(lojaAtiva.id) : '';
   const lojaAtualRef = useRef(idLojaAtiva);
@@ -1693,68 +1702,26 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
   |--------------------------------------------------------------------------
   */
 
-  async function darBaixa(
-    lancamento: Lancamento
-  ) {
+  function abrirBaixa(lancamento: Lancamento) {
     if (baixasEmAndamento.current.has(lancamento.id) || lancamento.status !== 'PENDENTE') return;
-    const saldo =
-      Number(
-        lancamento.valor_original
-      ) -
-      Number(
-        lancamento.valor_baixado ||
-        0
-      );
+    const saldo = Math.max(0, Number(lancamento.valor_original) - Number(lancamento.valor_baixado || 0));
+    setBaixaValor(saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    setBaixaData(dataSaoPaulo());
+    setBaixaErro('');
+    setBaixaConta(lancamento);
+  }
 
-    const valorInformado =
-      window.prompt(
-        lancamento.tipo ===
-        'SAIDA'
-          ? 'Valor pago:'
-          : 'Valor recebido:',
-        saldo.toFixed(2)
-      );
-
-    if (
-      valorInformado ===
-      null
-    ) {
-      return;
-    }
-
-    const valor =
-      Number(
-        valorInformado.replace(
-          ',',
-          '.'
-        )
-      );
-
-    if (
-      !Number.isFinite(valor) ||
-      valor <= 0
-    ) {
-      setErro(
-        'Valor de baixa inválido.'
-      );
-      return;
-    }
-
-    const confirmar =
-      window.confirm(
-        `${lancamento.tipo === 'SAIDA'
-          ? 'Confirmar pagamento'
-          : 'Confirmar recebimento'
-        } de ${moeda(valor)}?`
-      );
-
-    if (!confirmar) {
+  async function darBaixa(lancamento: Lancamento, valor: number, dataBaixa: string) {
+    if (baixasEmAndamento.current.has(lancamento.id) || lancamento.status !== 'PENDENTE') return;
+    if (!Number.isFinite(valor) || valor <= 0 || !dataBaixa) {
+      setBaixaErro('Informe um valor positivo e a data efetiva do pagamento/recebimento.');
       return;
     }
 
     baixasEmAndamento.current.add(lancamento.id);
     setBaixandoIds(new Set(baixasEmAndamento.current));
     setErro('');
+    setBaixaErro('');
     setMensagem('');
     try {
       const resposta =
@@ -1772,8 +1739,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
               JSON.stringify({
                 valor,
 
-                dataBaixa:
-                  hojeISO(),
+                dataBaixa,
 
                 formaPagamento:
                   lancamento.numero_documento
@@ -1803,6 +1769,7 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
         throw new Error('Baixa enviada. Confira o status atualizado antes de registrar outro pagamento.');
       }
 
+      setBaixaConta(null);
       if (acessoGerencial || lojaAtualRef.current === idLojaAtiva) {
         // Uma leitura iniciada antes da confirmação não pode restaurar o status antigo.
         ++cargaFinanceiro.current;
@@ -1813,10 +1780,9 @@ function MovimentacoesFinanceiras({ abrirHistorico, abrirImplantacao, abrirVenci
         await recarregarDadosFinanceiros();
       }
     } catch (error: any) {
-      setErro(
-        error?.message ||
-        'Erro ao realizar baixa.'
-      );
+      const mensagemErro = error?.message || 'Erro ao realizar baixa.';
+      setBaixaErro(mensagemErro);
+      setErro(mensagemErro);
     } finally {
       baixasEmAndamento.current.delete(lancamento.id);
       setBaixandoIds(new Set(baixasEmAndamento.current));
@@ -4364,6 +4330,8 @@ Os totais do Financeiro serão recalculados.`
                 const liquidada = lancamento.status === 'PAGO' || lancamento.status === 'RECEBIDO';
                 const baixando = baixandoIds.has(lancamento.id);
                 const saldoPendente = saldoPendenteCentavos(lancamento);
+                const valorPago = Number(lancamento.valor_baixado || 0);
+                const acrescimoPago = Math.max(0, Math.round((valorPago - Number(lancamento.valor_original)) * 100) / 100);
 
 
                 return (
@@ -4439,9 +4407,15 @@ Os totais do Financeiro serão recalculados.`
                           ? '+ '
                           : '- '}
                         {moeda(
-                          lancamento.valor_original
+                          liquidada && valorPago > 0 ? valorPago : lancamento.valor_original
                         )}
                       </strong>
+                      {liquidada && acrescimoPago > 0 && (
+                        <small>Original: {moeda(lancamento.valor_original)} · Acréscimo: {moeda(acrescimoPago)}</small>
+                      )}
+                      {liquidada && lancamento.data_ultima_baixa && (
+                        <small>{lancamento.tipo === 'SAIDA' ? 'Pago' : 'Recebido'} em {dataBR(lancamento.data_ultima_baixa.slice(0, 10))}</small>
+                      )}
                       {saldoPendente > 0 && Number(lancamento.valor_baixado || 0) > 0 && (
                         <small>Saldo: {moeda(saldoPendente / 100)}</small>
                       )}
@@ -4477,7 +4451,7 @@ Os totais do Financeiro serão recalculados.`
                             className="financeiro-btn-baixa"
                             disabled={baixando}
                             onClick={() =>
-                              darBaixa(
+                              abrirBaixa(
                                 lancamento
                               )
                             }
@@ -4564,6 +4538,48 @@ Os totais do Financeiro serão recalculados.`
 
       </div>
 
+      {baixaConta && (() => {
+        const saldo = Math.max(0, Math.round((Number(baixaConta.valor_original) - Number(baixaConta.valor_baixado || 0)) * 100) / 100);
+        const valor = valorCampoParaNumero(baixaValor);
+        const acrescimo = Math.max(0, Math.round((valor - saldo) * 100) / 100);
+        const saida = baixaConta.tipo === 'SAIDA';
+        const registrando = baixandoIds.has(baixaConta.id);
+        return (
+          <dialog ref={baixaDialog} className="financeiro-dialog-baixa" aria-labelledby="titulo-baixa"
+            onCancel={evento => { evento.preventDefault(); if (!registrando) setBaixaConta(null); }}>
+            <form onSubmit={evento => { evento.preventDefault(); void darBaixa(baixaConta, valor, baixaData); }}>
+              <h2 id="titulo-baixa">{saida ? 'Registrar pagamento' : 'Registrar recebimento'}</h2>
+              <p>{baixaConta.fornecedor_razao_social || baixaConta.fornecedor_nome_fantasia || baixaConta.descricao}</p>
+              <div className="financeiro-baixa-resumo">
+                <span>Saldo em aberto</span><strong>{moeda(saldo)}</strong>
+              </div>
+              <label className="financeiro-campo">
+                {saida ? 'Valor efetivamente pago (R$)' : 'Valor efetivamente recebido (R$)'}
+                <input autoFocus inputMode="decimal" value={baixaValor} disabled={registrando} required
+                  onChange={evento => setBaixaValor(formatarCampoMoeda(evento.target.value))} />
+              </label>
+              <label className="financeiro-campo">
+                {saida ? 'Data do pagamento' : 'Data do recebimento'}
+                <input type="date" value={baixaData} max={dataSaoPaulo()} disabled={registrando} required
+                  onChange={evento => setBaixaData(evento.target.value)} />
+              </label>
+              {acrescimo > 0 && saida && <div className="financeiro-baixa-acrescimo">
+                <strong>Juros/multa: {moeda(acrescimo)}</strong>
+                <span>Total pago: {moeda(valor)}. A conta será quitada e o valor original preservado.</span>
+              </div>}
+              {acrescimo > 0 && !saida && <p role="alert">O valor recebido excede o saldo em aberto.</p>}
+              {valor > 0 && valor < saldo && <p>Saldo restante após esta baixa: <strong>{moeda(saldo - valor)}</strong></p>}
+              {baixaErro && <p role="alert" className="financeiro-baixa-erro">{baixaErro}</p>}
+              <div className="financeiro-form-acoes">
+                <button type="button" className="financeiro-btn-secundario" disabled={registrando} onClick={() => setBaixaConta(null)}>Cancelar</button>
+                <button type="submit" className="financeiro-btn-primary" disabled={registrando || valor <= 0 || !baixaData || (!saida && acrescimo > 0)}>
+                  {registrando ? 'Registrando...' : `Confirmar ${moeda(valor)}`}
+                </button>
+              </div>
+            </form>
+          </dialog>
+        );
+      })()}
     </div>
   );
 }
