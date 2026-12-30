@@ -43,7 +43,7 @@ export const HORARIOS_CONFERENCIA_PDV: readonly (readonly string[])[] = [
   [],                                    // Domingo
   ['13:00', '18:00'],   // Segunda
   ['14:00', '19:00'],            // Terça
-  ['14:00', '17:00', '19:00'],   // Quarta
+  ['14:00', '17:00'],   // Quarta
   ['14:00', '19:00'],            // Quinta
   ['14:00', '19:00'],            // Sexta
   [],                                    // Sábado

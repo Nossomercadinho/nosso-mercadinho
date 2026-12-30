@@ -1481,3 +1481,49 @@
 .pos-mixed-summary.pos-mixed-invalid { color: #9c2019; background: #fff1f0; border-color: #e7a49c; }
 .pos-mixed-distribution { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
 .pos .pos-cash label small { display: block; font-size: 12px; }
+
+/* Sugestões acima do conteúdo, sem aumentar a altura do painel de venda. */
+.pos-client-results.pos-client-suggestions {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px;
+  border: 2px solid #2563eb;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #172b4333;
+  overscroll-behavior: contain;
+}
+.pos-client-suggestions button {
+  cursor: pointer;
+  min-height: 48px;
+  border-radius: 5px;
+  padding: 9px 10px;
+  border-bottom: 1px solid #d7e0ea;
+}
+.pos-client-suggestions button:hover, .pos-client-suggestions button:focus-visible {
+  background: #e8f1ff;
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+.pos-client-suggestions .pos-credit-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  color: #172b43;
+  font-size: 17px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.pos-client-suggestions small { color: #334b63; font-size: 13px; margin-top: 3px; }
+.pos-client-suggestions .pos-no-credit-label {
+  font-size: 12px;
+  font-weight: 900;
+  padding: 3px 6px;
+  color: white;
+  background: #b91c1c;
+  border-radius: 4px;
+}
+.pos-client-search-status { padding: 12px; color: #243b53; font-size: 15px; font-weight: 600; }

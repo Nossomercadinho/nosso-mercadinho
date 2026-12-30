@@ -16,7 +16,8 @@ import Dialog from "../components/Dialog";
 import HistoricoVendasPDV from "../components/HistoricoVendasPDV";
 import "./PDV.css";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { ordenarClientesBuscaPdv } from "../services/buscaClientesPdv";
 
 import type { FormEvent } from "react";
 
@@ -118,6 +119,57 @@ function numero(valor: unknown) {
   return Number.isFinite(n) ? n : 0;
 }
 
+// A lista fica fora do painel de pagamentos, que tem altura limitada no monitor do caixa.
+function SugestoesClientePdv({campo, clientes, buscando, erro, selecionar, fechar}: {
+  campo: HTMLInputElement;
+  clientes: ClientePrazoPdv[];
+  buscando: boolean;
+  erro: string;
+  selecionar: (cliente: ClientePrazoPdv) => void;
+  fechar: () => void;
+}) {
+  const lista = useRef<HTMLDivElement>(null);
+  const [posicao, setPosicao] = useState<{left:number; top?:number; bottom?:number; width:number; maxHeight:number}>({left:0, top:0, width:0, maxHeight:0});
+  useLayoutEffect(() => {
+    function posicionar() {
+      const r = campo.getBoundingClientRect();
+      const margem = 8;
+      const abaixo = window.innerHeight - r.bottom - margem;
+      const acima = r.top - margem;
+      const abrirAcima = abaixo < 220 && acima > abaixo;
+      const maxHeight = Math.max(0, Math.min(320, abrirAcima ? acima : abaixo));
+      setPosicao({left:r.left, ...(abrirAcima ? {bottom: window.innerHeight - r.top + 4} : {top: r.bottom + 4}), width:r.width, maxHeight});
+    }
+    posicionar();
+    window.addEventListener('resize', posicionar);
+    window.addEventListener('scroll', posicionar, true);
+    return () => {
+      window.removeEventListener('resize', posicionar);
+      window.removeEventListener('scroll', posicionar, true);
+    };
+  }, [campo, clientes, buscando, erro]);
+  useEffect(() => {
+    function cliqueFora(event: PointerEvent) {
+      if (event.target instanceof Node && !campo.contains(event.target) && !lista.current?.contains(event.target)) fechar();
+    }
+    document.addEventListener('pointerdown', cliqueFora, true);
+    return () => document.removeEventListener('pointerdown', cliqueFora, true);
+  }, [campo, fechar]);
+  return createPortal(
+    <div ref={lista} className="pos-client-results pos-client-suggestions" style={posicao} aria-label="Sugestões de clientes a prazo">
+      {buscando ? <div className="pos-client-search-status" role="status">Buscando clientes...</div>
+        : erro ? <div className="pos-client-search-status" role="status">{erro}</div>
+        : !clientes.length ? <div className="pos-client-search-status" role="status">Nenhum cliente encontrado.</div>
+        : clientes.map(cliente => (
+          <button key={cliente.id} type="button" onMouseDown={event=>event.preventDefault()} onClick={()=>selecionar(cliente)}>
+            <strong className="pos-credit-name">{cliente.nome}{numero(cliente.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong>
+            <small>Em aberto: {moeda(cliente.saldoDevedorGlobal ?? cliente.saldoDevedor)} · Limite: {moeda(cliente.limiteCredito)} · Disponível: {moeda(cliente.limiteDisponivel)}</small>
+          </button>
+        ))}
+    </div>, document.body
+  );
+}
+
 function fetchAutenticado(input: RequestInfo | URL, init: RequestInit = {}) {
   const token = localStorage.getItem("token");
   const headers = new Headers(init.headers);
@@ -217,6 +269,10 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [clienteSelecionado, setClienteSelecionado] =
     useState<ClientePrazoPdv | null>(null);
   const [buscandoClientes, setBuscandoClientes] = useState(false);
+  const [buscaClienteAberta, setBuscaClienteAberta] = useState(false);
+  const [erroBuscaCliente, setErroBuscaCliente] = useState("");
+  const campoBuscaCliente = useRef<HTMLInputElement>(null);
+  const buscaClienteAbort = useRef<AbortController | null>(null);
   const [cadastroClienteAberto, setCadastroClienteAberto] = useState(false);
   const [clienteLimite, setClienteLimite] = useState<ClientePrazoPdv|null>(null);
   const [clienteRecebimento,setClienteRecebimento]=useState<ClientePrazoPdv|null>(null);
@@ -542,26 +598,34 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     const q = termo.trim();
     setClienteBusca(termo);
     setClienteSelecionado(null);
-    if (q.length < 2) {
-      setClientesPrazo([]);
+    setBuscaClienteAberta(Boolean(q));
+    setErroBuscaCliente("");
+    setClientesPrazo([]);
+    buscaClienteAbort.current?.abort();
+    if (!q) {
       setBuscandoClientes(false);
       return;
     }
+    const controller = new AbortController();
+    buscaClienteAbort.current = controller;
     setBuscandoClientes(true);
     try {
+      // Aguarda brevemente a digitação e descarta resultados de pesquisas antigas.
+      await new Promise(resolve => setTimeout(resolve, 140));
+      if (controller.signal.aborted || versao !== buscaClienteVersao.current) return;
       const resposta = await fetchAutenticado(
         `${API}/clientes-prazo?q=${encodeURIComponent(q)}`,
-        { headers: {"X-Loja-Id": String(sessao?.lojaId || lojaId)} },
+        { headers: {"X-Loja-Id": String(sessao?.lojaId || lojaId)}, signal: controller.signal },
       );
       const dados = await resposta.json();
       if (!resposta.ok || !dados.sucesso)
         throw new Error(dados.erro || "Não foi possível buscar os clientes.");
       if (versao !== buscaClienteVersao.current) return;
-      setClientesPrazo(Array.isArray(dados.clientes) ? dados.clientes : []);
+      setClientesPrazo(Array.isArray(dados.clientes) ? ordenarClientesBuscaPdv<ClientePrazoPdv>(dados.clientes, q) : []);
     } catch (error: any) {
       if (versao !== buscaClienteVersao.current) return;
       setClientesPrazo([]);
-      setErro(error?.message || "Não foi possível buscar os clientes.");
+      setErroBuscaCliente(error?.message || "Não foi possível buscar os clientes.");
     } finally {
       if (versao === buscaClienteVersao.current) setBuscandoClientes(false);
     }
@@ -569,6 +633,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
 
   function selecionarClientePrazo(cliente: ClientePrazoPdv) {
     buscaClienteVersao.current++;
+    buscaClienteAbort.current?.abort();
+    setBuscaClienteAberta(false);
     setBuscandoClientes(false);
     setClienteSelecionado(cliente);
     setClienteBusca(cliente.nome);
@@ -788,6 +854,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     setEan("");
     setFormaPagamento("PIX");
     buscaClienteVersao.current++;
+    buscaClienteAbort.current?.abort();
+    setBuscaClienteAberta(false);
     setBuscandoClientes(false);
     setClienteBusca("");
     setClientesPrazo([]);
@@ -930,6 +998,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       setEan("");
       setFormaPagamento("PIX");
       buscaClienteVersao.current++;
+      buscaClienteAbort.current?.abort();
+      setBuscaClienteAberta(false);
       setBuscandoClientes(false);
       setClienteBusca("");
       setClientesPrazo([]);
@@ -1168,30 +1238,24 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             <label>
               Cliente cadastrado
               <input
+                ref={campoBuscaCliente}
                 value={clienteBusca}
+                onFocus={()=>setBuscaClienteAberta(true)}
+                onClick={()=>setBuscaClienteAberta(true)}
+                onBlur={event=>{if(event.relatedTarget instanceof Element && !event.relatedTarget.closest('.pos-client-suggestions'))setBuscaClienteAberta(false);}}
+                onKeyDown={event=>{if(event.key==='Escape')setBuscaClienteAberta(false);}}
                 onChange={(event) =>
                   void pesquisarClientesPrazo(event.target.value)
                 }
-                placeholder="Nome, CPF ou telefone"
+                placeholder="Digite as primeiras letras do nome"
                 autoComplete="off"
               />
             </label>
-            {sessao?.matriz && podeCadastrarCliente(sessao.operador) && <button type="button" className="pos-new-client" onClick={abrirCadastroCliente} disabled={finalizando}>+ Cadastrar cliente a prazo</button>}
-            {buscandoClientes && <small>Buscando clientes...</small>}
-            {clientesPrazo.length > 0 && (
-              <div className="pos-client-results">
-                {clientesPrazo.slice(0, 8).map((cliente) => (
-                  <button
-                    key={cliente.id}
-                    type="button"
-                    onClick={() => selecionarClientePrazo(cliente)}
-                  >
-                    <strong className="pos-credit-name">{cliente.nome}{numero(cliente.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong>
-                    <small>Em aberto: {moeda(cliente.saldoDevedorGlobal ?? cliente.saldoDevedor)} · Limite: {moeda(cliente.limiteCredito)} · Disponível: {moeda(cliente.limiteDisponivel)}</small>
-                  </button>
-                ))}
-              </div>
+            {buscaClienteAberta && !clienteSelecionado && clienteBusca.trim() && campoBuscaCliente.current && (
+              <SugestoesClientePdv campo={campoBuscaCliente.current} clientes={clientesPrazo} buscando={buscandoClientes}
+                erro={erroBuscaCliente} selecionar={selecionarClientePrazo} fechar={()=>setBuscaClienteAberta(false)} />
             )}
+            {sessao?.matriz && podeCadastrarCliente(sessao.operador) && <button type="button" className="pos-new-client" onClick={abrirCadastroCliente} disabled={finalizando}>+ Cadastrar cliente a prazo</button>}
             {clienteSelecionado && (
               <div className="pos-credit-selected">
                 <div className="pos-credit-title"><strong className="pos-credit-name">{clienteSelecionado.nome}{numero(clienteSelecionado.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong><button type="button" className="pos-cliente-historico-button" onClick={()=>void abrirHistoricoCliente(clienteSelecionado)}><Icon name="clock" size={15}/> Histórico</button></div>
