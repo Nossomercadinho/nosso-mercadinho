@@ -386,7 +386,7 @@ export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown =
   if (!Number.isSafeInteger(numeroPagina) || numeroPagina < 1 || numeroPagina > 100000) throw new Error('Página inválida.');
   const limite = 50;
   const ids = await idsLojasHistorico(usuario);
-  const vazio = { data, pagina: numeroPagina, totalPaginas: 1, quantidade: 0, realTotal: 0, testeTotal: 0, vendas: [] };
+  const vazio = { data, pagina: numeroPagina, totalPaginas: 1, quantidade: 0, realTotal: 0, testeTotal: 0, totalDespesas:0, despesas:[], vendas: [] };
   if (!ids.length) return vazio;
   const fim = new Date(inicio.getTime() + 86400000);
   const where = [`v.loja_id IN (${ids.map(() => '?').join(',')})`,
@@ -395,6 +395,18 @@ export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown =
   if (!permiteHistoricoCompleto(usuario)) { where.push('cs.usuario_id = ?'); params.push(usuario.id); }
   const base = `FROM vendas v JOIN lojas l ON l.id=v.loja_id AND l.tipo='MATRIZ'
     JOIN caixas_sessoes cs ON cs.id=v.caixa_sessao_id AND cs.loja_id=v.loja_id WHERE ${where.join(' AND ')}`;
+  // As despesas são movimentos físicos já descontados por resumoSessao.
+  // O histórico diário consulta o mesmo registro, sem criar outra saída.
+  const movimentos=await all<any>(`SELECT a.id,a.entidade_id AS caixaId,a.descricao,a.criado_em AS data
+    FROM auditoria_operacoes a JOIN caixas_sessoes cs ON cs.id=a.entidade_id
+    JOIN lojas l ON l.id=cs.loja_id AND l.tipo='MATRIZ'
+    WHERE a.modulo='PDV' AND a.acao='MOVIMENTO_CAIXA' AND a.entidade='caixas_sessoes'
+    AND cs.loja_id IN (${ids.map(()=>'?').join(',')}) AND REPLACE(a.criado_em,' ','T')>=? AND REPLACE(a.criado_em,' ','T')<?
+    ${permiteHistoricoCompleto(usuario)?'':'AND cs.usuario_id=?'} ORDER BY a.criado_em DESC,a.id DESC`,
+    [...ids,inicio.toISOString().slice(0,19),fim.toISOString().slice(0,19),...(permiteHistoricoCompleto(usuario)?[]:[usuario.id])]);
+  const despesas=movimentos.map(({descricao,...m})=>({...m,...JSON.parse(descricao)}))
+    .filter(m=>m.tipo==='DESPESA').map(m=>({id:m.id,caixaId:m.caixaId,data:m.data,valor:arredondar(Number(m.valor)),motivo:m.motivo,operador:m.operador}));
+  const totalDespesas=despesas.reduce((total,d)=>total+centavosPdv(d.valor),0)/100;
   const teste = vendaTesteSql();
   const resumo = await get<any>(`SELECT COUNT(*) AS quantidade,
     COALESCE(SUM(CASE WHEN v.status='CONCLUIDA' AND NOT (${teste}) THEN v.valor_total ELSE 0 END),0) AS realTotal,
@@ -405,7 +417,7 @@ export async function historicoVendasPdv(usuario: UsuarioAcesso, data: unknown =
     (SELECT a.descricao FROM auditoria_operacoes a WHERE a.modulo='PDV' AND a.acao='VENDA' AND a.entidade='vendas' AND a.entidade_id=v.id ORDER BY a.id DESC LIMIT 1) AS operadorAuditoria
     ${base} ORDER BY REPLACE(v.criado_em,' ','T') DESC,v.id DESC LIMIT ? OFFSET ?`, [...params, limite, (numeroPagina-1)*limite]);
   const quantidade = Number(resumo?.quantidade || 0);
-  const resposta = { ...vazio, quantidade, totalPaginas: Math.max(1, Math.ceil(quantidade/limite)), realTotal: arredondar(Number(resumo?.realTotal||0)), testeTotal: arredondar(Number(resumo?.testeTotal||0)) };
+  const resposta = { ...vazio, despesas,totalDespesas, quantidade, totalPaginas: Math.max(1, Math.ceil(quantidade/limite)), realTotal: arredondar(Number(resumo?.realTotal||0)), testeTotal: arredondar(Number(resumo?.testeTotal||0)) };
   if (!vendas.length) return resposta;
   const vendaIds = vendas.map(v=>v.id);
   const marcas = vendaIds.map(()=>'?').join(',');

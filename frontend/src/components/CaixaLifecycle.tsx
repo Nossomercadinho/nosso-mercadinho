@@ -127,6 +127,8 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
         <label className="cash-close-value cash-close-money">
           <span>Dinheiro contado no caixa</span>
           <small>Dinheiro que ficou na gaveta após a retirada.</small>
+          <small className="cash-close-expense-info">Despesas do expediente: − {moeda(movimentos.despesas)} · Já deduzidas do dinheiro esperado.</small>
+          <small>Esperado antes da retirada: {moeda(resumo.valorEsperado)}</small>
           <CampoValor required aria-label="Dinheiro contado no caixa" value={contado} onChange={setContado}/>
           <small className="cash-close-fund-difference"><span>Diferença do caixa (final − inicial)</span><output aria-label="Diferença entre caixa final e inicial">{exibirVariacaoCaixa(calcularVariacaoCaixa(session.saldoInicial,contado))}</output></small>
         </label>

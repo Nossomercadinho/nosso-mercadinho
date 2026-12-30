@@ -6,7 +6,8 @@ import { caixaRequest } from './CaixaLifecycle';
 type Item = {id:number; descricao:string; quantidade:number; precoUnitario:number; subtotal:number};
 type Pagamento = {id:number; formaPagamento:string; valor:number};
 type Venda = {id:number; status:string; data:string; total:number; operador:string|null; caixaId:number; modoTeste:boolean; dividaRegistrada?:boolean; observacao:string|null; itens:Item[]; pagamentos:Pagamento[]};
-type Historico = {data:string; pagina:number; quantidade:number; totalPaginas:number; realTotal:number; testeTotal:number; vendas:Venda[]};
+type Despesa = {id:number;caixaId:number;data:string;valor:number;motivo:string;operador:string};
+type Historico = {data:string; pagina:number; quantidade:number; totalPaginas:number; realTotal:number; testeTotal:number; totalDespesas?:number; despesas?:Despesa[]; vendas:Venda[]};
 const moeda = (valor:number) => Number(valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const hojePdv = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const horario = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'});
@@ -55,7 +56,7 @@ export default function HistoricoVendasPDV({close,caixaAbertoId,podeCancelar=fal
       .finally(()=>{if(!controller.signal.aborted)setCarregando(false);});
     return ()=>controller.abort();
   },[data,pagina,revisao]);
-  return <Dialog open={true} title="Histórico de vendas · Matriz" close={()=>{if(!cancelando)close();}}>
+  return <Dialog open={true} title="Histórico de vendas e despesas · Matriz" close={()=>{if(!cancelando)close();}}>
     <section className="pos-sales-history">
       {mensagem && <p className="pos-cancelamento-sucesso" role="status">{mensagem}</p>}
       {vendaCancelar ? <form className="pos-cancelamento-form cash-closing-form" onSubmit={confirmarCancelamento}>
@@ -68,18 +69,26 @@ export default function HistoricoVendasPDV({close,caixaAbertoId,podeCancelar=fal
         <div className="pos-cancelamento-actions"><button type="button" className="secondary-button" onClick={fecharCancelamento} disabled={cancelando}>Voltar sem cancelar</button><button type="submit" className="pos-cancelar-venda" disabled={cancelando||senha.length!==4||motivo.trim().length<5}>{cancelando?'Cancelando…':'Confirmar cancelamento'}</button></div>
       </form> : <>
       <div className="pos-history-filter">
-        <label>Data das vendas<input type="date" value={data} max={hojePdv()} required onChange={e=>{if(e.target.value){setData(e.target.value);setPagina(1);}}}/></label>
+        <label>Data do histórico<input type="date" value={data} max={hojePdv()} required onChange={e=>{if(e.target.value){setData(e.target.value);setPagina(1);}}}/></label>
         <button type="button" onClick={()=>{setData(hojePdv());setPagina(1);setRevisao(r=>r+1);}}>Hoje</button>
         <button type="button" onClick={()=>setRevisao(r=>r+1)}>Atualizar</button>
       </div>
-      {carregando && <p role="status">Carregando vendas…</p>}
+      {carregando && <p role="status">Carregando histórico…</p>}
       {erro && <p role="alert" className="pos-history-error">{erro}</p>}
       {historico && <>
         <div className="pos-history-totals">
           <div><span>Vendas reais</span><strong>{moeda(historico.realTotal)}</strong></div>
           <div><span>Vendas de teste (fora do faturamento)</span><strong>{moeda(historico.testeTotal)}</strong></div>
           <div><span>Registros no dia</span><strong>{historico.quantidade}</strong></div>
+          <div className="pos-history-expense-total"><span>Despesas em dinheiro</span><strong>− {moeda(historico.totalDespesas||0)}</strong></div>
         </div>
+        <section className="pos-history-expenses" aria-label="Despesas do dia">
+          <h3>Despesas do dia</h3>
+          {historico.despesas?.length ? historico.despesas.map(d=><div className="pos-history-expense" key={d.id}>
+            <div><strong>{d.motivo || 'Despesa'}</strong><small>{horarioVenda(d.data)} · Caixa #{d.caixaId} · {d.operador || 'Operador não registrado'}</small></div><strong>− {moeda(d.valor)}</strong>
+          </div>) : <p>Nenhuma despesa registrada nesta data.</p>}
+          <small>Despesas são deduzidas do dinheiro esperado no caixa, sem alterar o faturamento.</small>
+        </section>
         {!historico.vendas.length && <p>Nenhuma venda nesta página para a data escolhida.</p>}
         <div className="pos-history-list">
           {historico.vendas.map(v=><details key={v.id} className="pos-history-sale">

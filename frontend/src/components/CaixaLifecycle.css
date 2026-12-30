@@ -101,3 +101,5 @@
 .cash-closing-simple .cash-close-value > .cash-close-fund-difference { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 3px; padding-top: 5px; border-top: 1px solid #a5d8b9; color: #14532d; grid-column: 1 / -1; }
 .cash-close-fund-difference > span { font-size: 12px; font-weight: 650; }
 .cash-close-fund-difference output { font-size: 16px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.cash-close-value .cash-close-expense-info { color:#991b1b; font-weight:700; }

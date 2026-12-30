@@ -156,4 +156,25 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
   await run('UPDATE vendas SET caixa_sessao_id=? WHERE id=?',[caixaFechado,segunda.vendaId]);
   await request('/api/caixas/historico-vendas/'+segunda.vendaId+'/cancelar',caixa,'POST',body,400);
   assert.equal((await get('SELECT status FROM vendas WHERE id=?',[segunda.vendaId])).status,'CONCLUIDA');
+  // Despesas do dia no histórico, dedução única de dinheiro e nenhum lançamento financeiro.
+  const saldoAntes=(await request('/api/caixas/'+sessao.id,caixa)).resumo.valorEsperado;
+  const financeiroAntes=(await get('SELECT COUNT(*) AS quantidade FROM financeiro_lancamentos')).quantidade;
+  const rotaMov='/api/caixas/'+sessao.id+'/movimentar';
+  await request(rotaMov,caixa,'POST',{tipo:'DESPESA',valor:12.30,motivo:'Despesa fictícia A',operador:'01 - MARCOS'});
+  const mov=(await request(rotaMov,caixa,'POST',{tipo:'DESPESA',valor:3.70,motivo:'Despesa fictícia B',operador:'01 - MARCOS'})).sessao;
+  assert.equal(mov.valorEsperado,Math.round((saldoAntes-16)*100)/100);
+  const histRota='/api/caixas/historico-vendas?data='+sessao.diaOperacional;
+  for(const token of [caixa,admin]){
+    const hist=await request(histRota,token);
+    assert.equal(hist.totalDespesas,16);assert.equal(hist.despesas.length,2);
+    assert.ok(hist.despesas.every(d=>d.operador==='01 - MARCOS' && d.caixaId===sessao.id && d.data));
+    assert.deepEqual(hist.despesas.map(d=>d.valor).sort((a,b)=>a-b),[3.7,12.3]);
+  }
+  const semVendasPagina=await request(histRota+'&pagina=2',caixa);
+  assert.equal(semVendasPagina.vendas.length,0);assert.equal(semVendasPagina.totalDespesas,16);
+  assert.equal((await get('SELECT COUNT(*) AS quantidade FROM financeiro_lancamentos')).quantidade,financeiroAntes);
+  const detalhes=(await request('/api/caixas/'+sessao.id,caixa)).resumo;
+  assert.equal(detalhes.movimentos.filter(m=>m.tipo==='DESPESA').reduce((s,m)=>s+m.valor,0),16);
+  assert.equal(detalhes.valorEsperado,mov.valorEsperado);
+
 });
