@@ -15,6 +15,7 @@ import Icon from "../components/Icon";
 import Dialog from "../components/Dialog";
 import HistoricoVendasPDV from "../components/HistoricoVendasPDV";
 import SenhaCancelamentoPDV from "../components/SenhaCancelamentoPDV";
+import RelogioPdv from "../components/RelogioPdv";
 import "./PDV.css";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -1311,6 +1312,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             <small>{sessao ? `${sessao.lojaNome} · ${sessao.localNome}` : 'Nosso Mercadinho · Abertura de caixa'}</small>
           </div>
         </div>
+        <RelogioPdv />
         <div className="pos-topbar-actions">{!sessao && mercados.some(l=>l.matriz) && <button type="button" className="pos-history-button" onClick={()=>setHistoricoVendasAberto(true)}><Icon name="clock" size={18}/>Histórico de vendas</button>}{!sessao && <a className="pos-session-close" href="/Nosso-Mercadinho-PDV.url" download>Baixar atalho do PDV</a>}{podeConfigurar && mercados.some(l=>l.matriz) && (!sessao || sessao.legado) && !itens.length && <button type="button" className="pos-session-close" onClick={()=>{setListaOperadores(operadores.join("\n"));setLoginConfigurado(loginCaixa?.email || '');setErroOperacao("");setConfigOperadores(true);}}>Configurar operadores</button>}
           {sessao?.matriz && operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente && <><button type="button" className="pos-session-close" disabled={itens.length>0||finalizando||leiturasNaoResolvidas||!!ean.trim()} onClick={()=>{setOperadorEscolhido('');setOperadorConfirmado(false);setErroOperacao('');}}>Trocar operador</button>{[['SUPRIMENTO','Suprimento'],['SANGRIA','Sangria'],['TROCA','Troca de dinheiro'],['DESPESA','Despesa']].map(([tipo,label])=><button key={tipo} type="button" className="pos-session-close" disabled={finalizando||itens.length>0||leiturasNaoResolvidas||!!ean.trim()} onClick={()=>{setMovimento(tipo);setMovValor('');setMovMotivo('');setErroOperacao('');}}>{label}</button>)}</>}
           {sessao && <button type="button" className="pos-session-close"  disabled={finalizando || itens.length > 0 || !!vendaEmEspera || leiturasNaoResolvidas || !!ean.trim() || Boolean(sessao.matriz && !operadorConfirmado)} title={vendaEmEspera ? 'Retome ou cancele a venda em espera antes de fechar o caixa' : itens.length ? 'Conclua ou limpe a venda antes de fechar o caixa' : 'Conferir e encerrar o expediente'} onClick={() => setFecharAberto(true)}><Icon name="calendar" size={16} />Fechar caixa</button>}

@@ -1547,3 +1547,42 @@
 .pos-cancelamento-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pos-cancelamento-sucesso { padding: 10px; border: 1px solid #15803d; background: #f0fdf4; color: #14532d; border-radius: 7px; font-weight: 700; }
 .pos-config-senha-cancelamento { width: 100%; margin-top: 12px; }
+
+/* Relógio independente no topo do PDV, sem alterar a área útil da venda. */
+.pos-clock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 10px;
+  border: 1px solid #a4b7cc;
+  border-radius: 7px;
+  background: #eef5ff;
+  color: #16283e;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.pos-clock-date {
+  font-size: 13px;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+.pos-clock-time {
+  font-size: 23px;
+  font-weight: 850;
+  letter-spacing: .02em;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .pos-clock { padding: 3px 7px; }
+  .pos-clock-date { font-size: 11px; }
+  .pos-clock-time { font-size: 20px; }
+}
+@media (max-width: 900px) {
+  .pos > .pos-topbar { height: auto; min-height: 68px; padding-block: 7px; flex-wrap: wrap; }
+  .pos-clock { margin-left: auto; }
+  .pos-clock-time { font-size: 21px; }
+  .pos > .pos-topbar > .pos-topbar-actions { flex: 1 1 100%; }
+}
