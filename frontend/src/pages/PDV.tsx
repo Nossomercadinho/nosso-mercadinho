@@ -19,6 +19,7 @@ import RelogioPdv from "../components/RelogioPdv";
 import "./PDV.css";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { motivoLimiteIndisponivelPdv, operadorMarcosPdv } from '../services/creditoPdv';
 import { ordenarClientesBuscaPdv } from "../services/buscaClientesPdv";
 
 import type { FormEvent } from "react";
@@ -303,7 +304,9 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [hortiErro,setHortiErro] = useState('');
   const inputHorti = useRef<HTMLInputElement>(null);
   const [cadastroCliente, setCadastroCliente] = useState({nome:'',cpf:'',telefone:'',limiteCredito:''});
-  const exigeSenhaLimite = Boolean(clienteLimite && Number(cadastroCliente.limiteCredito.trim().replace(',','.')) > numero(clienteLimite.limiteCredito));
+  const liberacaoAntecipadaLimite = clienteLimite?.limiteAposQuitacao != null;
+  const novoLimiteInformado = numero(cadastroCliente.limiteCredito.trim().replace(',','.'));
+  const exigeSenhaLimite = Boolean(clienteLimite && (liberacaoAntecipadaLimite || novoLimiteInformado > numero(clienteLimite.limiteCredito)));
   const [salvandoCliente, setSalvandoCliente] = useState(false);
   const [erroCliente, setErroCliente] = useState('');
   const buscaClienteVersao = useRef(0);
@@ -744,6 +747,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
 
   function abrirLimiteCliente(cliente: ClientePrazoPdv) {
     if (!sessao?.matriz || !podeCadastrarCliente(sessao.operador) || sessao.conferenciaPendente || finalizando) return;
+    if (motivoLimiteIndisponivelPdv(true,sessao.operador,cliente)) return;
     setClienteLimite(cliente);
     setSenhaLimite('');
     setCadastroCliente({nome:cliente.nome,cpf:cliente.cpf||'',telefone:cliente.telefone||'',limiteCredito:Number(cliente.limiteCredito||0).toFixed(2).replace('.',',')});
@@ -757,6 +761,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     const textoLimite=cadastroCliente.limiteCredito.trim();
     const limiteCredito=!textoLimite && !clienteLimite ? 0 : /^\d+(?:[.,]\d{1,2})?$/.test(textoLimite) ? Number(textoLimite.replace(',','.')) : NaN;
     if (!Number.isFinite(limiteCredito) || limiteCredito<0 || limiteCredito>999999999.99 || Math.abs(limiteCredito*100-Math.round(limiteCredito*100))>0.0001) {setErroCliente('Informe um limite válido, maior ou igual a zero.');return;}
+    if (liberacaoAntecipadaLimite && limiteCredito<=0) {setErroCliente('Informe um limite maior que zero para liberar antecipadamente.');return;}
     if (exigeSenhaLimite && !/^[0-9]{4}$/.test(senhaLimite)) {setErroCliente('Informe a senha de autorização de 4 dígitos.');return;}
     setSalvandoCliente(true);
     setErroCliente('');
@@ -1188,6 +1193,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const dadosDoCaixa = (
     <div className="pos-session-badge"><Icon name="shield" size={16} /><span className="pos-session-info"><span>Operador: <strong>{sessao?.operador || sessao?.usuarioNome}</strong></span><span>Caixa #{sessao?.id} · {sessao?.lojaNome}</span>{sessao?.abertoEm && <span>Aberto em {new Date(sessao.abertoEm).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'})}</span>}</span></div>
   );
+  const podeEditarCredito = Boolean(sessao?.matriz && podeCadastrarCliente(sessao.operador));
+  const motivoLimiteIndisponivel = motivoLimiteIndisponivelPdv(podeEditarCredito,sessao?.operador,clienteSelecionado);
   const checkout = (
     <>
       <div className="pos-total">
@@ -1219,6 +1226,14 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             </button>
           ))}
         </fieldset>
+        {formaPagamento === 'A_PRAZO' && sessao?.matriz && <div className="pos-credit-actions">
+          <button type="button" className="pos-credit-edit" disabled={finalizando || !!sessao.conferenciaPendente || !!motivoLimiteIndisponivel}
+            onClick={()=>{if(clienteSelecionado) abrirLimiteCliente(clienteSelecionado);else {setBuscaClienteAberta(true);campoBuscaCliente.current?.focus();}}}
+            title={motivoLimiteIndisponivel || 'Selecione o cliente para alterar o limite de crédito'}><Icon name="wallet" size={17}/> Alterar limite</button>
+          {podeEditarCredito && <button type="button" className="pos-new-client" onClick={abrirCadastroCliente} disabled={finalizando || !!sessao.conferenciaPendente}>+ Cadastrar cliente</button>}
+          {motivoLimiteIndisponivel && <small role="status" className="pos-credit-action-hint">{motivoLimiteIndisponivel}</small>}
+          {!clienteSelecionado && !motivoLimiteIndisponivel && <small className="pos-credit-action-hint">Selecione o cliente abaixo para alterar o limite.</small>}
+        </div>}
         <div className="pos-payment-details">
         {sessao?.matriz && formaPagamento !== 'A_PRAZO' && <div className="pos-mixed">
           {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label={`Forma da parcela ${i+1}`} value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.filter(f=>f[0]!=='A_PRAZO').map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><CampoValor aria-label={`Valor da parcela ${i+1}`} min={.01} value={p.valor} onChange={valor=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
@@ -1263,13 +1278,11 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               <SugestoesClientePdv campo={campoBuscaCliente.current} clientes={clientesPrazo} buscando={buscandoClientes}
                 erro={erroBuscaCliente} selecionar={selecionarClientePrazo} fechar={()=>setBuscaClienteAberta(false)} />
             )}
-            {sessao?.matriz && podeCadastrarCliente(sessao.operador) && <button type="button" className="pos-new-client" onClick={abrirCadastroCliente} disabled={finalizando}>+ Cadastrar cliente a prazo</button>}
             {clienteSelecionado && (
               <div className="pos-credit-selected">
                 <div className="pos-credit-title"><strong className="pos-credit-name">{clienteSelecionado.nome}{numero(clienteSelecionado.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong><button type="button" className="pos-cliente-historico-button" onClick={()=>void abrirHistoricoCliente(clienteSelecionado)}><Icon name="clock" size={15}/> Histórico</button></div>
-                {sessao?.matriz && podeCadastrarCliente(sessao.operador) && !numero(clienteSelecionado.creditoBloqueado) && clienteSelecionado.limiteAposQuitacao == null && <button type="button" className="pos-credit-edit" disabled={finalizando} onClick={()=>abrirLimiteCliente(clienteSelecionado)}>{numero(clienteSelecionado.limiteCredito)<=0?'Liberar limite de crédito':'Alterar limite de crédito'}</button>}
                 <div className="pos-credit-values">{sessao?.matriz && numero(clienteSelecionado.saldoDevedor)>0 ? <button type="button" className="pos-receber-saldo" disabled={finalizando || !!sessao.conferenciaPendente} onClick={()=>abrirRecebimentoCliente(clienteSelecionado)}><span>Em aberto</span><b>{moeda(clienteSelecionado.saldoDevedor)}</b><small>Receber pagamento</small></button> : <span>Em aberto <b>{moeda(clienteSelecionado.saldoDevedorGlobal ?? clienteSelecionado.saldoDevedor)}</b></span>}<span>Limite de crédito <b>{moeda(clienteSelecionado.limiteCredito)}</b></span><span>Disponível para venda <b>{moeda(clienteSelecionado.limiteDisponivel)}</b></span></div>
-                {numero(clienteSelecionado.creditoBloqueado)>0 ? null : clienteSelecionado.limiteAposQuitacao != null ? <small className="pos-client-blocked">{"BLOQUEADO até quitar toda a dívida. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
+                {numero(clienteSelecionado.creditoBloqueado)>0 ? null : clienteSelecionado.limiteAposQuitacao != null ? <small className="pos-client-blocked">{"BLOQUEADO até quitar. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)+(operadorMarcosPdv(sessao?.operador)?". Marcos pode liberar com senha.":"")}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
                 {numero(clienteSelecionado.limiteCredito)>0 && total>numero(clienteSelecionado.limiteDisponivel)+.009 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Acima do limite — confirme a autorização ao concluir." : "Crédito insuficiente — venda a prazo bloqueada."}</small>}
               </div>
             )}
@@ -1667,7 +1680,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           <button className="primary-button pos-confirmar-recebimento" type="submit" disabled={salvandoRecebimento || !formaRecebimento}>{salvandoRecebimento?'Registrando…':'Confirmar recebimento'}</button>
         </form>}
       </Dialog>
-      <Dialog open={cadastroClienteAberto && podeCadastrarCliente(sessao?.operador) && !sessao?.conferenciaPendente} title={clienteLimite?'Liberar ou alterar limite de crédito':'Cadastrar cliente a prazo'} close={()=>{if(!salvandoCliente){setCadastroClienteAberto(false);setClienteLimite(null);setSenhaLimite('');}}}>
+      <Dialog open={cadastroClienteAberto && podeCadastrarCliente(sessao?.operador) && !sessao?.conferenciaPendente && (!clienteLimite || !motivoLimiteIndisponivelPdv(true,sessao?.operador,clienteLimite))} title={clienteLimite?'Liberar ou alterar limite de crédito':'Cadastrar cliente a prazo'} close={()=>{if(!salvandoCliente){setCadastroClienteAberto(false);setClienteLimite(null);setSenhaLimite('');}}}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarClientePrazo}>
           {clienteLimite ? <div className="pos-credit-limit-summary"><strong>{clienteLimite.nome}</strong><span>Limite atual: <b>{moeda(clienteLimite.limiteCredito)}</b></span><span>Em aberto: <b>{moeda(clienteLimite.saldoDevedorGlobal ?? clienteLimite.saldoDevedor)}</b></span><span>Disponível: <b>{moeda(clienteLimite.limiteDisponivel)}</b></span></div> : <>
           <label>Nome (obrigatório)<input autoFocus required maxLength={150} minLength={2} disabled={salvandoCliente} value={cadastroCliente.nome} onChange={e=>setCadastroCliente({...cadastroCliente,nome:e.target.value})}/></label>
@@ -1675,8 +1688,10 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           <label>Telefone (opcional)<input type="tel" maxLength={16} disabled={salvandoCliente} placeholder="(43) 99999-9999" value={cadastroCliente.telefone} onChange={e=>setCadastroCliente({...cadastroCliente,telefone:e.target.value})}/></label>
           </>}
           <label>{clienteLimite?'Novo limite de crédito (R$)':'Limite de crédito inicial (R$)'}<CampoValor autoFocus={Boolean(clienteLimite)} required={Boolean(clienteLimite)} disabled={salvandoCliente} value={cadastroCliente.limiteCredito} onChange={limiteCredito=>setCadastroCliente({...cadastroCliente,limiteCredito})}/></label>
+          {clienteLimite && <p className="pos-credit-limit-summary"><span>Disponível após alterar (descontado o saldo em aberto): <b>{moeda(Math.max(0,novoLimiteInformado-numero(clienteLimite.saldoDevedorGlobal ?? clienteLimite.saldoDevedor)))}</b></span></p>}
+          {liberacaoAntecipadaLimite && <p className="pos-adjust-warning">Liberação antecipada: o cliente está bloqueado até quitar. Após a confirmação de Marcos, o novo limite substituirá o limite previsto após quitação. O saldo devedor continua em aberto.</p>}
           {exigeSenhaLimite && <label>Senha de autorização (4 dígitos)<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} minLength={4} required autoComplete="off" value={senhaLimite} onChange={e=>setSenhaLimite(e.target.value.replace(/[^0-9]/g,'').slice(0,4))} disabled={salvandoCliente}/><small>Use a mesma senha de cancelamento cadastrada pela administração.</small></label>}
-          <p className="pos-adjust-warning">{clienteLimite?'O novo limite será salvo no cadastro e ficará disponível imediatamente. O saldo em aberto não será alterado.':'O limite informado será liberado imediatamente para compras a prazo. Se deixar em branco, o limite será R$ 0,00.'}</p>
+          <p className="pos-adjust-warning">{clienteLimite?'O novo limite será salvo imediatamente. O valor disponível desconta a dívida existente, cujo saldo não será alterado.':'O limite informado será liberado imediatamente para compras a prazo. Se deixar em branco, o limite será R$ 0,00.'}</p>
           {erroCliente && <p role="alert" className="pos-alert">{erroCliente}</p>}
           <button type="submit" className="primary-button" disabled={salvandoCliente || (exigeSenhaLimite && senhaLimite.length!==4)}>{salvandoCliente ? "Salvando…" : clienteLimite ? "Salvar e liberar limite" : "Salvar cliente"}</button>
         </form>

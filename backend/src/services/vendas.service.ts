@@ -5,7 +5,7 @@ import { FORMAS_PDV, diaPdv, operadorValido, pdvExclusivoMatriz, operadorVendaAu
 import db from '../database/database';
 import { garantirEstruturaCaixas, transacaoCaixa, operadorSessao, exigirConferenciaEmDia, exigirLoginCaixa } from './caixas.service';
 import { garantirVinculosCadastros, exigirCadastroNaLoja, vincularCadastroNaLoja } from './cadastros-lojas.service';
-import { verificarSenhaAutorizacaoPdv } from './cancelamento-vendas.service';
+import { operadorCancelamentoMarcos, verificarSenhaAutorizacaoPdv } from './cancelamento-vendas.service';
 import { garantirPrecosCatalogoLoja } from './catalogo-lojas.service';
 
 type AjustePreco = {
@@ -316,24 +316,29 @@ export async function alterarLimiteClientePrazoPdv(lojaId:number,localId:number,
     await exigirCadastroNaLoja('cliente',clienteId,lojaId);
     const cliente = await get<any>('SELECT id,nome,cpf,telefone,COALESCE(limite_credito,0) AS limiteCredito,credito_bloqueado AS creditoBloqueado,limite_apos_quitacao AS limiteAposQuitacao FROM clientes WHERE id=? AND ativo=1',[clienteId]);
     if (!cliente) throw new Error('Cliente não encontrado ou inativo.');
-    if (Number(cliente.creditoBloqueado) || cliente.limiteAposQuitacao != null) throw new Error('Crédito bloqueado por regra de cobrança.');
+    if (Number(cliente.creditoBloqueado)) throw new Error('Cliente bloqueado definitivamente: NÃO VENDER MAIS FIADO.');
+    const liberacaoAntecipada = cliente.limiteAposQuitacao != null;
+    if (liberacaoAntecipada && !operadorCancelamentoMarcos(operador)) throw new Error('Somente Marcos pode liberar antecipadamente o crédito bloqueado até quitação.');
+    if (liberacaoAntecipada && limiteCredito<=0) throw new Error('Informe um limite de crédito maior que zero para liberar antecipadamente.');
     const limiteAnterior = arredondar(Number(cliente.limiteCredito));
     // Evita sobrescrever um limite que foi alterado após a seleção do cliente.
     if (dados.limiteAnterior !== undefined && validarLimiteCreditoPdv(dados.limiteAnterior)!==limiteAnterior) throw new Error('O limite mudou desde a consulta. Pesquise o cliente novamente antes de alterar.');
     // O login CAIXA é compartilhado: ambos os operadores autorizados precisam
     // da credencial em aumentos, para não haver contorno pela escolha de operador.
-    if (limiteCredito>limiteAnterior) {
+    const exigeSenha = liberacaoAntecipada || limiteCredito>limiteAnterior;
+    if (exigeSenha) {
       const erroSenha=await verificarSenhaAutorizacaoPdv(lojaId,dados?.senha);
       if(erroSenha) return {erroSenha};
     }
-    if (limiteAnterior!==limiteCredito) {
-      const alteracao=await run('UPDATE clientes SET limite_credito=?,atualizado_em=CURRENT_TIMESTAMP WHERE id=? AND ativo=1 AND COALESCE(limite_credito,0)=? AND credito_bloqueado=0 AND limite_apos_quitacao IS NULL',[limiteCredito,clienteId,limiteAnterior]);
+    if (limiteAnterior!==limiteCredito || liberacaoAntecipada) {
+      const condicaoBloqueio=liberacaoAntecipada?'limite_apos_quitacao=?':'limite_apos_quitacao IS NULL';
+      const alteracao=await run('UPDATE clientes SET limite_credito=?,limite_apos_quitacao=NULL,atualizado_em=CURRENT_TIMESTAMP WHERE id=? AND ativo=1 AND COALESCE(limite_credito,0)=? AND credito_bloqueado=0 AND '+condicaoBloqueio,[limiteCredito,clienteId,limiteAnterior,...(liberacaoAntecipada?[cliente.limiteAposQuitacao]:[])]);
       if(alteracao.changes!==1) throw new Error('O limite mudou desde a consulta. Pesquise o cliente novamente.');
-      await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','ALTERACAO_LIMITE_CLIENTE','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({clienteId,cliente:cliente.nome,limiteAnterior,limiteCredito,operador,lojaId,autorizadoPorSenha:limiteCredito>limiteAnterior})]);
+      await run("INSERT INTO auditoria_operacoes (executor_id,usuario_sessao_id,modulo,acao,entidade,entidade_id,descricao) VALUES (?,?,'PDV','ALTERACAO_LIMITE_CLIENTE','caixas_sessoes',?,?)",[executorId,usuarioId,caixaSessaoId,JSON.stringify({clienteId,cliente:cliente.nome,limiteAnterior,limiteCredito,operador,lojaId,autorizadoPorSenha:exigeSenha,...(liberacaoAntecipada?{liberacaoAntecipada:true,limiteAposQuitacaoAnterior:Number(cliente.limiteAposQuitacao)}:{})})]);
     }
     const credito = await obterCreditoClientePrazo(clienteId);
     const saldoLocal = await get<any>("SELECT COALESCE(SUM(cr.saldo),0) AS saldo FROM contas_receber cr LEFT JOIN vendas v ON v.id=cr.venda_id WHERE cr.cliente_id=? AND COALESCE(cr.loja_id,v.loja_id)=? AND cr.status<>'PAGO'",[clienteId,lojaId]);
-    return {id:clienteId,nome:cliente.nome,cpf:cliente.cpf,telefone:cliente.telefone,limiteCredito:credito.limiteCredito,saldoDevedor:arredondar(Number(saldoLocal?.saldo||0)),saldoDevedorGlobal:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel};
+    return {id:clienteId,nome:cliente.nome,cpf:cliente.cpf,telefone:cliente.telefone,limiteCredito:credito.limiteCredito,creditoBloqueado:credito.cliente.creditoBloqueado,limiteAposQuitacao:credito.cliente.limiteAposQuitacao,saldoDevedor:arredondar(Number(saldoLocal?.saldo||0)),saldoDevedorGlobal:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel};
   });
   // Só lançar depois do commit para persistir o bloqueio de tentativas.
   if ('erroSenha' in resultado && resultado.erroSenha) throw new Error(resultado.erroSenha);

@@ -68,7 +68,7 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
 
   const caixaId=await run('INSERT INTO usuarios(nome,email,senha,perfil) VALUES (?,?,?,?)',['Caixa teste','caixa@cancelamento.test',hash,'CAIXA']);
   const caixa=(await request('/api/auth/login',null,'POST',{email:'caixa@cancelamento.test',senha:password})).token;
-  await request('/api/caixas/operadores',admin,'PUT',{lojaId:1,nomes:['01 - MARCOS','03 - LUCIA'],loginCaixa:'caixa@cancelamento.test'});
+  await request('/api/caixas/operadores',admin,'PUT',{lojaId:1,nomes:['01 - MARCOS','03 - LUCIA','05 - ANA FLAVIA'],loginCaixa:'caixa@cancelamento.test'});
   const exclusiva='0'+String(randomInt(1000)).padStart(3,'0');
   const incorreta='1'+exclusiva.slice(1);
   const config='/api/caixas/senha-cancelamento';
@@ -102,6 +102,32 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
   const aumentado=(await request(rotaLimite,caixa,'PATCH',aumento)).cliente;
   assert.equal(aumentado.limiteCredito,40);
   assert.equal((await get('SELECT tentativas FROM pdv_cancelamento_autorizacao WHERE loja_id=1')).tentativas,0);
+  // Exceção para bloqueio temporário: somente Marcos com a senha correta,
+  // sem apagar a dívida e sem levantar bloqueio definitivo.
+  const clienteTemp=(await request('/api/vendas/pdv/clientes-prazo',caixa,'POST',{nome:'Cliente fictício em cobrança',operador:'01 - MARCOS'},201)).cliente;
+  await run('UPDATE clientes SET limite_apos_quitacao=150 WHERE id=?',[clienteTemp.id]);
+  const conta=await run("INSERT INTO contas_receber(cliente_id,loja_id,origem,valor_original,valor_pago,saldo,status) VALUES (?,1,'SALDO_ANTERIOR',120,0,120,'ABERTO')",[clienteTemp.id]);
+  const rotaTemp='/api/vendas/pdv/clientes-prazo/'+clienteTemp.id+'/limite';
+  const liberar={limiteAnterior:0,limiteCredito:180,operador:'01 - MARCOS',senha:exclusiva};
+  await request(rotaTemp,caixa,'PATCH',{...liberar,senha:undefined},400);
+  await request(rotaTemp,caixa,'PATCH',{...liberar,senha:incorreta},400);
+  await request(rotaTemp,caixa,'PATCH',{...liberar,limiteCredito:0},400);
+  assert.equal((await get('SELECT limite_apos_quitacao FROM clientes WHERE id=?',[clienteTemp.id])).limite_apos_quitacao,150);
+  await request('/api/caixas/'+sessao.id+'/operador',caixa,'POST',{operador:'05 - ANA FLAVIA'});
+  await request(rotaTemp,caixa,'PATCH',{...liberar,operador:'05 - ANA FLAVIA'},400);
+  await request(rotaTemp,caixa,'PATCH',liberar,400);
+  await request('/api/caixas/'+sessao.id+'/operador',caixa,'POST',{operador:'01 - MARCOS'});
+  await run('UPDATE clientes SET credito_bloqueado=1 WHERE id=?',[clienteTemp.id]);
+  await request(rotaTemp,caixa,'PATCH',liberar,400);
+  assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[clienteTemp.id])).limite_credito,0);
+  await run('UPDATE clientes SET credito_bloqueado=0 WHERE id=?',[clienteTemp.id]);
+  const liberado=(await request(rotaTemp,caixa,'PATCH',liberar)).cliente;
+  assert.equal(liberado.limiteCredito,180);assert.equal(liberado.limiteAposQuitacao,null);
+  assert.equal(liberado.saldoDevedorGlobal,120);assert.equal(liberado.limiteDisponivel,60);
+  assert.equal((await get('SELECT saldo FROM contas_receber WHERE id=?',[conta])).saldo,120);
+  const evento=(await request('/api/caixas/'+sessao.id,caixa)).limitesAlteradosHistorico.find(e=>e.clienteId===clienteTemp.id);
+  assert.equal(evento.liberacaoAntecipada,true);assert.equal(evento.limiteAposQuitacaoAnterior,150);assert.equal(evento.autorizadoPorSenha,true);assert.equal(evento.operador,'01 - MARCOS');assert.ok(evento.data);
+  assert.ok(!('senha' in evento));
   const antes=(await request('/api/caixas/'+sessao.id,caixa)).resumo;
   assert.equal(antes.totalVendas,10);
   await request(rota,caixa,'POST',body);

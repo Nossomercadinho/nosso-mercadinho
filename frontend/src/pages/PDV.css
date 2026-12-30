@@ -1586,3 +1586,12 @@
   .pos-clock-time { font-size: 21px; }
   .pos > .pos-topbar > .pos-topbar-actions { flex: 1 1 100%; }
 }
+
+
+/* Ações de crédito acima do painel rolável: não desaparecem com o tamanho da tela. */
+.pos .pos-credit-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 6px; flex:0 0 auto; margin:0 0 6px; }
+.pos .pos-credit-actions :is(.pos-credit-edit,.pos-new-client) { display:flex; align-items:center; justify-content:center; gap:5px; width:100%; min-width:0; min-height:36px; margin:0; padding:5px 6px; font-size:14px; line-height:1.15; }
+.pos .pos-credit-actions .pos-credit-edit { background:#15803d; color:#fff; }
+.pos .pos-credit-actions .pos-credit-edit:only-of-type {grid-column:1/-1}
+.pos .pos-credit-actions .pos-credit-edit:disabled { background:#e2e8f0; color:#475569; border-color:#94a3b8; opacity:1; }
+.pos .pos-credit-action-hint {grid-column:1/-1; font-size:12px; font-weight:700; line-height:1.2; color:#334155;}
