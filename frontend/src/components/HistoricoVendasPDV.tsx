@@ -63,9 +63,9 @@ export default function HistoricoVendasPDV({close,caixaAbertoId,podeCancelar=fal
         <p>A venda permanecerá no histórico como CANCELADA e deixará de compor os totais do caixa aberto.</p>
         <p>Se o pagamento já foi recebido, devolva o valor ao cliente e faça o estorno na maquininha ou no Pix quando necessário. O sistema não faz esse estorno externo automaticamente.</p>
         <label>Motivo do cancelamento<textarea required minLength={5} maxLength={500} rows={2} value={motivo} onChange={e=>setMotivo(e.target.value)} disabled={cancelando}/></label>
-        <label>Senha exclusiva de Marcos<input type="password" required maxLength={72} autoComplete="off" value={senha} onChange={e=>setSenha(e.target.value)} disabled={cancelando}/></label>
+        <label>Senha exclusiva de Marcos (4 dígitos)<input type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required autoComplete="off" value={senha} onChange={e=>setSenha(e.target.value.replace(/[^0-9]/g,'').slice(0,4))} disabled={cancelando}/></label>
         {erroCancelamento && <p role="alert" className="pos-history-error">{erroCancelamento}</p>}
-        <div className="pos-cancelamento-actions"><button type="button" className="secondary-button" onClick={fecharCancelamento} disabled={cancelando}>Voltar sem cancelar</button><button type="submit" className="pos-cancelar-venda" disabled={cancelando||!senha||motivo.trim().length<5}>{cancelando?'Cancelando…':'Confirmar cancelamento'}</button></div>
+        <div className="pos-cancelamento-actions"><button type="button" className="secondary-button" onClick={fecharCancelamento} disabled={cancelando}>Voltar sem cancelar</button><button type="submit" className="pos-cancelar-venda" disabled={cancelando||senha.length!==4||motivo.trim().length<5}>{cancelando?'Cancelando…':'Confirmar cancelamento'}</button></div>
       </form> : <>
       <div className="pos-history-filter">
         <label>Data das vendas<input type="date" value={data} max={hojePdv()} required onChange={e=>{if(e.target.value){setData(e.target.value);setPagina(1);}}}/></label>

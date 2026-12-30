@@ -12,7 +12,7 @@ export default function SenhaCancelamentoPDV({lojaId,close}:{lojaId?:number;clos
   async function salvar(event:FormEvent){
     event.preventDefault();setErro('');
     if(salvando || !lojaId)return;
-    if(senha.trim().length<8 || new TextEncoder().encode(senha).length>72){setErro('A senha precisa ter pelo menos 8 caracteres (máximo de 72 bytes).');return;}
+    if(senha.length!==4 || !/^[0-9]{4}$/.test(senha)){setErro('A senha precisa ter exatamente 4 dígitos numéricos.');return;}
     if(senha!==confirmacao){setErro('As senhas não conferem.');return;}
     setSalvando(true);
     try{
@@ -24,11 +24,11 @@ export default function SenhaCancelamentoPDV({lojaId,close}:{lojaId?:number;clos
   return <Dialog open title="Senha de cancelamento · Marcos" close={()=>{if(!salvando)close();}}>
     {salva ? <div className="cash-closing-form"><p className="pos-cancelamento-sucesso" role="status">Senha exclusiva cadastrada. Marcos já pode autorizar cancelamentos no caixa aberto.</p><button className="primary-button" type="button" onClick={close}>Concluir</button></div>
       : <form className="cash-closing-form" onSubmit={salvar}>
-        <p>Cadastre uma senha exclusiva para Marcos, diferente da senha compartilhada do caixa. Ela será exigida em cada cancelamento.</p>
-        <label>Nova senha<input type="password" minLength={8} maxLength={72} required autoComplete="new-password" value={senha} onChange={e=>setSenha(e.target.value)} disabled={salvando}/></label>
-        <label>Confirmar nova senha<input type="password" minLength={8} maxLength={72} required autoComplete="new-password" value={confirmacao} onChange={e=>setConfirmacao(e.target.value)} disabled={salvando}/></label>
+        <p>Cadastre uma senha exclusiva de 4 dígitos para Marcos, diferente da senha compartilhada do caixa. Ela será exigida em cada cancelamento.</p>
+        <label>Nova senha<input type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required autoComplete="new-password" value={senha} onChange={e=>setSenha(e.target.value.replace(/[^0-9]/g,'').slice(0,4))} disabled={salvando}/></label>
+        <label>Confirmar nova senha<input type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required autoComplete="new-password" value={confirmacao} onChange={e=>setConfirmacao(e.target.value.replace(/[^0-9]/g,'').slice(0,4))} disabled={salvando}/></label>
         {erro && <p role="alert" className="pos-history-error">{erro}</p>}
-        <button type="submit" className="primary-button" disabled={salvando||!lojaId}>{salvando?'Salvando…':'Cadastrar senha exclusiva'}</button>
+        <button type="submit" className="primary-button" disabled={salvando||!lojaId||senha.length!==4||confirmacao.length!==4}>{salvando?'Salvando…':'Cadastrar senha exclusiva'}</button>
       </form>}
   </Dialog>;
 }

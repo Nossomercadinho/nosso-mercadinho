@@ -6,7 +6,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomInt } = require('node:crypto');
 const sqlite3 = require('sqlite3');
 const bcrypt = require('bcrypt');
 
@@ -69,10 +69,11 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
   const caixaId=await run('INSERT INTO usuarios(nome,email,senha,perfil) VALUES (?,?,?,?)',['Caixa teste','caixa@cancelamento.test',hash,'CAIXA']);
   const caixa=(await request('/api/auth/login',null,'POST',{email:'caixa@cancelamento.test',senha:password})).token;
   await request('/api/caixas/operadores',admin,'PUT',{lojaId:1,nomes:['01 - MARCOS','03 - LUCIA'],loginCaixa:'caixa@cancelamento.test'});
-  const exclusiva=randomBytes(16).toString('hex');
+  const exclusiva='0'+String(randomInt(1000)).padStart(3,'0');
+  const incorreta='1'+exclusiva.slice(1);
   const config='/api/caixas/senha-cancelamento';
   await request(config,caixa,'PUT',{lojaId:1,senha:exclusiva},400);
-  await request(config,admin,'PUT',{lojaId:1,senha:'1234'},400);
+  for(const invalida of ['123','12345','12a4','1234\n',1234]) await request(config,admin,'PUT',{lojaId:1,senha:invalida},400);
   const prod=await request('/api/produtos',admin,'POST',{ean:'7890000001234',nome:'Produto fictício',precoVenda:10,precoCusto:5,estoqueInicial:20,unidadeMedida:'UN'},201);
   const sessao=(await request('/api/caixas/abrir',caixa,'POST',{lojaId:1,localId:1,saldoInicial:100,operador:'03 - LUCIA'},201)).sessao;
   const estoqueAntes=(await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[prod.id])).quantidade;
@@ -87,7 +88,7 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
   await request(rota,caixa,'POST',body,400); // outro operador, mesmo com a senha
   await request('/api/vendas-gestao/'+venda.vendaId+'/cancelar',caixa,'POST',{motivo:body.motivo},400);
   await request('/api/caixas/'+sessao.id+'/operador',caixa,'POST',{operador:'01 - MARCOS'});
-  for(let i=0;i<5;i++) await request(rota,caixa,'POST',{...body,senha:'senha-incorreta'},400);
+  for(let i=0;i<5;i++) await request(rota,caixa,'POST',{...body,senha:incorreta},400);
   assert.equal((await get('SELECT tentativas FROM pdv_cancelamento_autorizacao WHERE loja_id=1')).tentativas,5);
   await request(rota,caixa,'POST',body,400);
   assert.equal((await get('SELECT status FROM vendas WHERE id=?',[venda.vendaId])).status,'CONCLUIDA');
@@ -99,7 +100,7 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
   assert.equal(estado.status,'CANCELADA');assert.ok(estado.cancelado_em);assert.match(estado.observacao,/MARCOS/);
   assert.equal((await get('SELECT quantidade FROM estoque_saldos WHERE produto_id=? AND local_id=1',[prod.id])).quantidade,estoqueAntes);
   const auditoria=await get("SELECT descricao FROM auditoria_operacoes WHERE acao='CANCELAMENTO_VENDA' AND entidade_id=?",[venda.vendaId]);
-  assert.equal(JSON.parse(auditoria.descricao).operador,'01 - MARCOS'); assert.ok(!auditoria.descricao.includes(exclusiva));
+  assert.equal(JSON.parse(auditoria.descricao).operador,'01 - MARCOS'); assert.deepEqual(Object.keys(JSON.parse(auditoria.descricao)).sort(),['caixaId','motivo','operador']);
   assert.equal((await request('/api/caixas/'+sessao.id,caixa)).resumo.totalVendas,0);
   const historico=await request('/api/caixas/historico-vendas?data='+sessao.diaOperacional,caixa);
   assert.equal(historico.vendas.find(v=>v.id===venda.vendaId).status,'CANCELADA');

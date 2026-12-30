@@ -19,7 +19,7 @@ export function operadorCancelamentoMarcos(operador:unknown) {
   return String(operador||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^\s*\d+\s*[-–.]\s*/,'').trim().toUpperCase()==='MARCOS';
 }
 function senhaValida(senha:unknown): senha is string {
-  return typeof senha==='string' && senha.trim().length>=8 && Buffer.byteLength(senha,'utf8')<=72;
+  return typeof senha==='string' && senha.length===4 && /^[0-9]{4}$/.test(senha);
 }
 function motivoValido(valor:unknown) {
   const motivo=String(valor||'').trim();
@@ -32,7 +32,7 @@ export async function configurarSenhaCancelamento(usuario:UsuarioAcesso,lojaId:n
     !lojaPermitida(usuario,lojaId) || (await get('SELECT tipo FROM lojas WHERE id=? AND ativo=1',[lojaId]))?.tipo!=='MATRIZ') {
     throw new Error('Apenas a administração autorizada pode cadastrar a senha exclusiva da Matriz.');
   }
-  if(!senhaValida(senha)) throw new Error('Use uma senha de pelo menos 8 caracteres (máximo de 72 bytes).');
+  if(!senhaValida(senha)) throw new Error('Informe uma senha de exatamente 4 dígitos numéricos.');
   const hash=await bcrypt.hash(senha,12);
   await transacaoCaixa(async()=>{
     const existente=await get('SELECT loja_id FROM pdv_cancelamento_autorizacao WHERE loja_id=?',[lojaId]);
