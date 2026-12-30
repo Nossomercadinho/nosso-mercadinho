@@ -21,6 +21,23 @@ export function operadorCancelamentoMarcos(operador:unknown) {
 function senhaValida(senha:unknown): senha is string {
   return typeof senha==='string' && senha.length===4 && /^[0-9]{4}$/.test(senha);
 }
+// Chamar dentro de transacaoCaixa. Retornar o erro (sem lançar) permite
+// gravar as tentativas incorretas antes de devolver a falha ao operador.
+// A mesma credencial e o mesmo bloqueio protegem cancelamento e aumento de limite.
+export async function verificarSenhaAutorizacaoPdv(lojaId:number,senha:unknown):Promise<string|null> {
+  const config=await get('SELECT senha_hash,tentativas,bloqueado_ate FROM pdv_cancelamento_autorizacao WHERE loja_id=?',[lojaId]);
+  if(!config) return 'A senha de autorização ainda não foi cadastrada pela administração.';
+  const agora=Date.now();
+  if(config.bloqueado_ate && Date.parse(config.bloqueado_ate)>agora) return 'Muitas tentativas incorretas. Aguarde 5 minutos ou solicite à administração a redefinição.';
+  if(!senhaValida(senha) || !await bcrypt.compare(senha,String(config.senha_hash))){
+    const tentativas=(config.bloqueado_ate?0:Number(config.tentativas||0))+1;
+    const bloqueado=tentativas>=TENTATIVAS_MAX;
+    await run('UPDATE pdv_cancelamento_autorizacao SET tentativas=?,bloqueado_ate=? WHERE loja_id=?',[tentativas,bloqueado?new Date(agora+BLOQUEIO_MS).toISOString():null,lojaId]);
+    return bloqueado?'Muitas tentativas incorretas. Aguarde 5 minutos.':'Senha exclusiva incorreta.';
+  }
+  await run('UPDATE pdv_cancelamento_autorizacao SET tentativas=0,bloqueado_ate=NULL WHERE loja_id=?',[lojaId]);
+  return null;
+}
 function motivoValido(valor:unknown) {
   const motivo=String(valor||'').trim();
   if(motivo.length<5 || motivo.length>500) throw new Error('Informe o motivo do cancelamento (5 a 500 caracteres).');
@@ -105,19 +122,8 @@ export async function cancelarVendaPdv(usuario:UsuarioAcesso,id:number,dados:{se
     const venda=await get('SELECT * FROM vendas WHERE id=?',[id]);
     if(!venda || Number(venda.caixa_sessao_id)!==Number(sessao.id) || Number(venda.loja_id)!==Number(sessao.lojaId) || Number(venda.local_id)!==Number(sessao.localId)) throw new Error('Só é possível cancelar vendas do seu caixa aberto.');
     if(venda.status!=='CONCLUIDA') throw new Error('Esta venda não está concluída ou já foi cancelada.');
-    const config=await get('SELECT senha_hash,tentativas,bloqueado_ate FROM pdv_cancelamento_autorizacao WHERE loja_id=?',[sessao.lojaId]);
-    if(!config) throw new Error('A senha de cancelamento ainda não foi cadastrada pela administração.');
-    const agora=Date.now();
-    if(config.bloqueado_ate && Date.parse(config.bloqueado_ate)>agora) throw new Error('Muitas tentativas incorretas. Aguarde 5 minutos ou solicite à administração a redefinição.');
-    const senha=dados.senha;
-    if(!senhaValida(senha) || !await bcrypt.compare(senha,String(config.senha_hash))){
-      const tentativas=(config.bloqueado_ate?0:Number(config.tentativas||0))+1;
-      const bloqueado=tentativas>=TENTATIVAS_MAX;
-      await run('UPDATE pdv_cancelamento_autorizacao SET tentativas=?,bloqueado_ate=? WHERE loja_id=?',[tentativas,bloqueado?new Date(agora+BLOQUEIO_MS).toISOString():null,sessao.lojaId]);
-      // O resultado de erro é devolvido *depois* do commit, para efetivar o bloqueio.
-      return {sucesso:false,mensagem:bloqueado?'Muitas tentativas incorretas. Aguarde 5 minutos.':'Senha exclusiva incorreta.'};
-    }
-    await run('UPDATE pdv_cancelamento_autorizacao SET tentativas=0,bloqueado_ate=NULL WHERE loja_id=?',[sessao.lojaId]);
+    const erroSenha=await verificarSenhaAutorizacaoPdv(Number(sessao.lojaId),dados.senha);
+    if(erroSenha) return {sucesso:false,mensagem:erroSenha};
     return cancelarVendaEmTransacao(usuario,venda,motivo,String(operador));
   });
   if(!resultado.sucesso) throw new Error(resultado.mensagem);

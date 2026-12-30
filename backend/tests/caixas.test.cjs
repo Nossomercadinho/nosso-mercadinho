@@ -6,7 +6,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomInt } = require('node:crypto');
 const sqlite3 = require('sqlite3');
 const bcrypt = require('bcrypt');
 
@@ -482,7 +482,17 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const limiteBody = {limiteCredito:'75,50',limiteAnterior:0,operador:'01 - MARCOS'};
     for(const limiteCredito of [null,undefined,-1,1.234,1000000000,true,'abc','']) await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,limiteCredito},400);
     await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,lojaId:store2},[400,403]);
-    const liberacao=(await request(rotaLimite,cashier.token,'PATCH',limiteBody)).cliente;
+    const senhaAutorizacao='0'+String(randomInt(1000)).padStart(3,'0');
+    const senhaIncorreta='1'+senhaAutorizacao.slice(1);
+    await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,senha:senhaAutorizacao},400); // ainda não configurada
+    await request('/api/caixas/senha-cancelamento',admin,'PUT',{lojaId:1,senha:senhaAutorizacao});
+    await request(rotaLimite,cashier.token,'PATCH',limiteBody,400); // sem senha
+    assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[adminSem.id])).limite_credito,0);
+    for(let i=0;i<4;i++) await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,senha:senhaIncorreta},400);
+    assert.equal((await get('SELECT tentativas FROM pdv_cancelamento_autorizacao WHERE loja_id=1')).tentativas,5);
+    await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,senha:senhaAutorizacao},400); // bloqueio real
+    await request('/api/caixas/senha-cancelamento',admin,'PUT',{lojaId:1,senha:senhaAutorizacao});
+    const liberacao=(await request(rotaLimite,cashier.token,'PATCH',{...limiteBody,senha:senhaAutorizacao})).cliente;
     assert.equal(liberacao.limiteCredito,75.50);assert.equal(liberacao.limiteDisponivel,75.50);assert.equal(liberacao.saldoDevedorGlobal,0);
     assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[adminSem.id])).limite_credito,75.5);
     assert.equal(await get('SELECT id FROM contas_receber WHERE cliente_id=?',[adminSem.id]),undefined);
@@ -492,11 +502,13 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const eventosLimite=(await request('/api/caixas/'+aberta.id,admin)).limitesAlteradosHistorico.filter(c=>c.clienteId===adminSem.id);
     assert.deepEqual(eventosLimite.map(c=>[c.limiteAnterior,c.limiteCredito,c.operador]),[[0,75.5,'01 - MARCOS'],[75.5,35.25,'01 - MARCOS']]);
     assert.ok(eventosLimite.every(c=>c.data));
+    assert.equal(eventosLimite[0].autorizadoPorSenha,true);assert.equal(eventosLimite[1].autorizadoPorSenha,false);
+    assert.ok(eventosLimite.every(c=>!('senha' in c)));
     const foraMatriz = (await request('/api/clientes-prazo?lojaId='+store2,admin,'POST',{nome:'Cliente de outra unidade para teste',lojaId:store2},201)).cliente;
     await request(rotaCliente+'/'+foraMatriz.id+'/limite',cashier.token,'PATCH',limiteBody,400);
     await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'Operador Um'});
-    await request(rotaLimite,cashier.token,'PATCH',{limiteCredito:100,operador:'Operador Um'},400);
-    await request(rotaLimite,cashier.token,'PATCH',{limiteCredito:100,operador:'01 - MARCOS'},400);
+    await request(rotaLimite,cashier.token,'PATCH',{limiteCredito:100,operador:'Operador Um',senha:senhaAutorizacao},400);
+    await request(rotaLimite,cashier.token,'PATCH',{limiteCredito:100,operador:'01 - MARCOS',senha:senhaAutorizacao},400);
     assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[adminSem.id])).limite_credito,35.25);
     await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'01 - MARCOS'});
 

@@ -88,11 +88,20 @@ test('cancelamento exclusivo de Marcos no caixa aberto', { timeout: 60000 }, asy
   await request(rota,caixa,'POST',body,400); // outro operador, mesmo com a senha
   await request('/api/vendas-gestao/'+venda.vendaId+'/cancelar',caixa,'POST',{motivo:body.motivo},400);
   await request('/api/caixas/'+sessao.id+'/operador',caixa,'POST',{operador:'01 - MARCOS'});
-  for(let i=0;i<5;i++) await request(rota,caixa,'POST',{...body,senha:incorreta},400);
+  const clienteLimite=(await request('/api/vendas/pdv/clientes-prazo',caixa,'POST',{nome:'Cliente fictício limite de teste',limiteCredito:20,operador:'01 - MARCOS'},201)).cliente;
+  const rotaLimite='/api/vendas/pdv/clientes-prazo/'+clienteLimite.id+'/limite';
+  const aumento={limiteCredito:40,limiteAnterior:20,operador:'01 - MARCOS',senha:exclusiva};
+  await request(rotaLimite,caixa,'PATCH',{...aumento,senha:incorreta},400);
+  for(let i=0;i<4;i++) await request(rota,caixa,'POST',{...body,senha:incorreta},400);
   assert.equal((await get('SELECT tentativas FROM pdv_cancelamento_autorizacao WHERE loja_id=1')).tentativas,5);
   await request(rota,caixa,'POST',body,400);
+  await request(rotaLimite,caixa,'PATCH',aumento,400); // bloqueio compartilhado
+  assert.equal((await get('SELECT limite_credito FROM clientes WHERE id=?',[clienteLimite.id])).limite_credito,20);
   assert.equal((await get('SELECT status FROM vendas WHERE id=?',[venda.vendaId])).status,'CONCLUIDA');
   await request(config,admin,'PUT',{lojaId:1,senha:exclusiva}); // desbloqueio administrativo
+  const aumentado=(await request(rotaLimite,caixa,'PATCH',aumento)).cliente;
+  assert.equal(aumentado.limiteCredito,40);
+  assert.equal((await get('SELECT tentativas FROM pdv_cancelamento_autorizacao WHERE loja_id=1')).tentativas,0);
   const antes=(await request('/api/caixas/'+sessao.id,caixa)).resumo;
   assert.equal(antes.totalVendas,10);
   await request(rota,caixa,'POST',body);
