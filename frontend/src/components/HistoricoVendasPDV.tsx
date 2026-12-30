@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import Dialog from './Dialog';
 import { caixaRequest } from './CaixaLifecycle';
 
@@ -17,13 +18,34 @@ function horarioVenda(raw:string) {
 const formas:Record<string,string> = {PIX:'Pix',DINHEIRO:'Dinheiro',DEBITO:'Débito',CREDITO:'Crédito',DEBITO_LARANJA:'Laranja · Débito',CREDITO_LARANJA:'Laranja · Crédito',DEBITO_AMARELA:'Amarela · Débito',CREDITO_AMARELA:'Amarela · Crédito',VALE_ALIMENTACAO:'Vale-alimentação',A_PRAZO:'A prazo'};
 const forma = (codigo:string) => formas[codigo] || codigo.replaceAll('_',' ');
 
-export default function HistoricoVendasPDV({close}:{close:()=>void}) {
+export default function HistoricoVendasPDV({close,caixaAbertoId,podeCancelar=false}:{close:()=>void;caixaAbertoId?:number;podeCancelar?:boolean}) {
   const [data,setData] = useState(hojePdv);
   const [pagina,setPagina] = useState(1);
   const [revisao,setRevisao] = useState(0);
   const [historico,setHistorico] = useState<Historico|null>(null);
   const [carregando,setCarregando] = useState(true);
   const [erro,setErro] = useState('');
+  const [vendaCancelar,setVendaCancelar]=useState<Venda|null>(null);
+  const [senha,setSenha]=useState('');
+  const [motivo,setMotivo]=useState('');
+  const [cancelando,setCancelando]=useState(false);
+  const [erroCancelamento,setErroCancelamento]=useState('');
+  const [mensagem,setMensagem]=useState('');
+  function fecharCancelamento(){
+    if(cancelando)return;
+    setVendaCancelar(null);setSenha('');setMotivo('');setErroCancelamento('');
+  }
+  async function confirmarCancelamento(event:FormEvent){
+    event.preventDefault();
+    if(cancelando || !vendaCancelar || !podeCancelar || vendaCancelar.caixaId!==caixaAbertoId)return;
+    setCancelando(true);setErroCancelamento('');
+    try{
+      const r=await caixaRequest('/historico-vendas/'+vendaCancelar.id+'/cancelar',{method:'POST',body:JSON.stringify({senha,motivo})});
+      setMensagem('Venda #'+vendaCancelar.id+' CANCELADA. '+(r.mensagem||''));
+      setVendaCancelar(null);setSenha('');setMotivo('');setRevisao(r=>r+1);
+    }catch(e){setSenha('');setErroCancelamento(e instanceof Error?e.message:'Não foi possível cancelar a venda.');}
+    finally{setCancelando(false);}
+  }
   useEffect(()=>{
     const controller = new AbortController();
     setCarregando(true);setErro('');setHistorico(null);
@@ -33,8 +55,18 @@ export default function HistoricoVendasPDV({close}:{close:()=>void}) {
       .finally(()=>{if(!controller.signal.aborted)setCarregando(false);});
     return ()=>controller.abort();
   },[data,pagina,revisao]);
-  return <Dialog open={true} title="Histórico de vendas · Matriz" close={close}>
+  return <Dialog open={true} title="Histórico de vendas · Matriz" close={()=>{if(!cancelando)close();}}>
     <section className="pos-sales-history">
+      {mensagem && <p className="pos-cancelamento-sucesso" role="status">{mensagem}</p>}
+      {vendaCancelar ? <form className="pos-cancelamento-form cash-closing-form" onSubmit={confirmarCancelamento}>
+        <h3>Cancelar venda #{vendaCancelar.id} · {moeda(vendaCancelar.total)}</h3>
+        <p>A venda permanecerá no histórico como CANCELADA e deixará de compor os totais do caixa aberto.</p>
+        <p>Se o pagamento já foi recebido, devolva o valor ao cliente e faça o estorno na maquininha ou no Pix quando necessário. O sistema não faz esse estorno externo automaticamente.</p>
+        <label>Motivo do cancelamento<textarea required minLength={5} maxLength={500} rows={2} value={motivo} onChange={e=>setMotivo(e.target.value)} disabled={cancelando}/></label>
+        <label>Senha exclusiva de Marcos<input type="password" required maxLength={72} autoComplete="off" value={senha} onChange={e=>setSenha(e.target.value)} disabled={cancelando}/></label>
+        {erroCancelamento && <p role="alert" className="pos-history-error">{erroCancelamento}</p>}
+        <div className="pos-cancelamento-actions"><button type="button" className="secondary-button" onClick={fecharCancelamento} disabled={cancelando}>Voltar sem cancelar</button><button type="submit" className="pos-cancelar-venda" disabled={cancelando||!senha||motivo.trim().length<5}>{cancelando?'Cancelando…':'Confirmar cancelamento'}</button></div>
+      </form> : <>
       <div className="pos-history-filter">
         <label>Data das vendas<input type="date" value={data} max={hojePdv()} required onChange={e=>{if(e.target.value){setData(e.target.value);setPagina(1);}}}/></label>
         <button type="button" onClick={()=>{setData(hojePdv());setPagina(1);setRevisao(r=>r+1);}}>Hoje</button>
@@ -61,12 +93,14 @@ export default function HistoricoVendasPDV({close}:{close:()=>void}) {
               <h3>Pagamentos</h3>
               {v.pagamentos.map(p=><div className="pos-history-line" key={p.id}><span>{forma(p.formaPagamento)}</span><strong>{moeda(p.valor)}</strong></div>)}
               {v.observacao && <p><strong>Observação:</strong> {v.observacao}</p>}
+              {podeCancelar && v.status==='CONCLUIDA' && v.caixaId===caixaAbertoId && <button type="button" className="pos-cancelar-venda" onClick={()=>{setVendaCancelar(v);setSenha('');setMotivo('');setErroCancelamento('');setMensagem('');}}>Cancelar venda (Marcos)</button>}
             </div>
           </details>)}
         </div>
         <div className="pos-history-pagination"><button type="button" disabled={pagina<=1} onClick={()=>setPagina(p=>p-1)}>Anterior</button><span>Página {pagina} de {historico.totalPaginas}</span><button type="button" disabled={pagina>=historico.totalPaginas} onClick={()=>setPagina(p=>p+1)}>Próxima</button></div>
       </>}
       <button type="button" className="pos-history-back" onClick={close}>Voltar ao PDV</button>
+      </>}
     </section>
   </Dialog>;
 }

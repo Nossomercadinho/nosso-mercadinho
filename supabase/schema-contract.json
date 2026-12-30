@@ -4394,6 +4394,55 @@
           "deferrable": true
         }
       ]
+    },
+    {
+      "name": "pdv_cancelamento_autorizacao",
+      "identityColumn": null,
+      "columns": [
+        {
+          "name": "loja_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "senha_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tentativas",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "bloqueado_ate",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "atualizado_em",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": [
+        "loja_id"
+      ],
+      "foreignKeys": [
+        {
+          "column": "loja_id",
+          "table": "lojas",
+          "referencedColumn": "id",
+          "onDelete": "NO ACTION",
+          "onUpdate": "NO ACTION",
+          "deferrable": true
+        }
+      ]
     }
   ]
 }

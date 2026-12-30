@@ -1527,3 +1527,23 @@
   border-radius: 4px;
 }
 .pos-client-search-status { padding: 12px; color: #243b53; font-size: 15px; font-weight: 600; }
+
+/* Cancelamento restrito no histórico de vendas da Matriz. */
+.pos-cancelar-venda {
+  border: 2px solid #991b1b;
+  background: #b91c1c;
+  color: #fff;
+  border-radius: 7px;
+  padding: 10px 14px;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.pos-cancelar-venda:hover { background: #991b1b; }
+.pos-cancelar-venda:disabled { opacity: .55; cursor: not-allowed; }
+.pos-cancelamento-form { display: grid; gap: 10px; padding: 8px 0; }
+.pos-cancelamento-form h3 { color: #991b1b; font-size: 19px; margin: 0; }
+.pos-cancelamento-form p { font-size: 15px; color: #334155; margin: 0; }
+.pos-cancelamento-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pos-cancelamento-sucesso { padding: 10px; border: 1px solid #15803d; background: #f0fdf4; color: #14532d; border-radius: 7px; font-weight: 700; }
+.pos-config-senha-cancelamento { width: 100%; margin-top: 12px; }

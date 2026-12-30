@@ -29,6 +29,22 @@ export function garantirEstruturaCaixas() {
   return estrutura;
 }
 async function prepararEstrutura() {
+  await run(`CREATE TABLE IF NOT EXISTS pdv_cancelamento_autorizacao (
+    loja_id INTEGER PRIMARY KEY REFERENCES lojas(id),
+    senha_hash TEXT NOT NULL,
+    tentativas INTEGER NOT NULL DEFAULT 0,
+    bloqueado_ate TEXT,
+    atualizado_em TEXT NOT NULL
+  )`);
+  await run(`CREATE TABLE IF NOT EXISTS vendas_correcoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    venda_id INTEGER NOT NULL REFERENCES vendas(id),
+    usuario_id INTEGER REFERENCES usuarios(id),
+    motivo TEXT NOT NULL, dados_antes TEXT NOT NULL, dados_depois TEXT NOT NULL,
+    criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+  await run('CREATE INDEX IF NOT EXISTS idx_vendas_correcoes_venda ON vendas_correcoes(venda_id)');
+
   await run(`CREATE TABLE IF NOT EXISTS contas_receber (
     id INTEGER PRIMARY KEY AUTOINCREMENT, venda_id INTEGER UNIQUE REFERENCES vendas(id),
     cliente_id INTEGER NOT NULL REFERENCES clientes(id), valor_original REAL NOT NULL,
@@ -139,7 +155,7 @@ export async function operadoresMatriz(lojaId: number) {
   if (config) return JSON.parse(config.descricao) as string[];
   return (process.env.PDV_OPERADORES_MATRIZ || '').split('|').map(nome=>nome.trim()).filter(Boolean);
 }
-async function loginCaixaMatriz(lojaId: number) {
+export async function loginCaixaMatriz(lojaId: number) {
   const config = await get<any>("SELECT descricao FROM auditoria_operacoes WHERE modulo='PDV' AND acao='CONFIG_LOGIN_PDV' AND entidade='lojas' AND entidade_id=? ORDER BY id DESC LIMIT 1",[lojaId]);
   if (!config) return null;
   const id=Number(JSON.parse(config.descricao).usuarioId);

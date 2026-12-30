@@ -3,6 +3,8 @@ import { autorizarModulo, RequestAutenticada } from '../middleware/auth.middlewa
 import { obterUsuarioAcesso } from '../services/acessos.service';
 import { abrirCaixa, fecharCaixa, contextoCaixas, listarSessoesCaixa, detalheSessaoCaixa, selecionarOperadorCaixa, movimentarCaixa, configurarOperadores, statusConferencia, conferirCaixaProgramado, historicoVendasPdv, relatorioTicketMedioPdv } from '../services/caixas.service';
 
+import { configurarSenhaCancelamento, cancelarVendaPdv } from '../services/cancelamento-vendas.service';
+
 const router = Router();
 router.use(autorizarModulo('pdv', 'caixas'));
 async function usuario(req: RequestAutenticada) {
@@ -16,6 +18,14 @@ router.get('/contexto', async (req: RequestAutenticada, res) => {
 });
 router.put('/operadores', autorizarModulo('pdv'), async (req: RequestAutenticada, res) => {
   try { const acesso=await usuario(req); const operadores=await configurarOperadores(acesso,Number(req.body?.lojaId),req.body?.nomes,req.body?.loginCaixa); const contexto=await contextoCaixas(acesso); res.json({ sucesso:true, operadores, loginCaixa:contexto.loginCaixa });}
+  catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
+});
+router.put('/senha-cancelamento', autorizarModulo('pdv'), async (req: RequestAutenticada,res) => {
+  try { await configurarSenhaCancelamento(await usuario(req),Number(req.body?.lojaId),req.body?.senha);res.json({sucesso:true}); }
+  catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
+});
+router.post('/historico-vendas/:id/cancelar', autorizarModulo('pdv'), async (req: RequestAutenticada,res) => {
+  try { res.json(await cancelarVendaPdv(await usuario(req),Number(req.params.id),req.body||{})); }
   catch(e:any) {res.status(400).json({sucesso:false,erro:e.message});}
 });
 router.get('/', async (req: RequestAutenticada, res) => {

@@ -6,6 +6,7 @@ import {
 import { obterUsuarioAcesso, listarLojasPermitidas, lojaPermitida, UsuarioAcesso } from '../services/acessos.service';
 import { FORMAS_PDV, operadorVendaAuditada, vendaTesteSql, hortifrutiPdv } from '../domain/pdv-operacao';
 import { garantirEstruturaCaixas, transacaoCaixa } from '../services/caixas.service';
+import { cancelarVendaGestao, vendaSemBaixaEstoque } from '../services/cancelamento-vendas.service';
 import { normalizarFormaPagamento, ajustesPrecoDaVenda, autorizacaoCreditoDaVenda } from '../services/vendas.service';
 
 const router = Router();
@@ -58,12 +59,6 @@ async function exigirCaixaEditavel(venda: any) {
   if (!caixa || caixa.status !== 'ABERTO') throw new Error('Esta venda pertence a um caixa encerrado. O fechamento e seu histórico devem ser preservados.');
 }
 
-// A auditoria distingue as vendas de teste novas das anteriores à atualização,
-// que podem ter movimentado estoque. Nunca estornar estoque que não saiu.
-async function vendaSemBaixaEstoque(id: number) {
-  return Boolean(await get("SELECT id FROM auditoria_operacoes WHERE modulo='PDV' AND acao='VENDA' AND entidade='vendas' AND entidade_id=? AND descricao LIKE 'Venda de teste sem baixa de estoque.%' LIMIT 1", [id])) ||
-    Boolean(await get("SELECT id FROM movimentacoes_estoque WHERE tipo='AJUSTE_ENTRADA' AND referencia=? LIMIT 1", ['PDV-TESTE-ESTORNO-'+id]));
-}
 function usuarioId(req: any) {
   return Number(req.usuario?.id || 0);
 }
@@ -777,117 +772,11 @@ router.post(
   '/:id/cancelar',
   autorizarModulo('vendas'),
   async (req: any, res) => {
-    const id = Number(req.params.id);
-    const motivo = String(req.body?.motivo || '').trim();
-
-    if (motivo.length < 5) {
-      return res.status(400).json({
-        sucesso: false,
-        erro: 'Informe o motivo do cancelamento.',
-      });
-    }
-
     try {
-      await garantirEstrutura();
-      const resultado = await transacaoCaixa(async () => {
-      const venda = await get<any>('SELECT * FROM vendas WHERE id = ?', [id]);
-      if (!venda) {
-        return res.status(404).json({ sucesso: false, erro: 'Venda não encontrada.' });
-      }
-      exigirAcessoVenda(await acesso(req), venda);
-      await exigirCaixaEditavel(venda);
-      if (venda.status === 'CANCELADA') {
-        return res.status(400).json({ sucesso: false, erro: 'Venda já cancelada.' });
-      }
-
-      const itens = await all<any>('SELECT * FROM venda_itens WHERE venda_id = ?', [id]);
-      let conta: any;
-      try {
-        conta = await get<any>('SELECT * FROM contas_receber WHERE venda_id = ?', [id]);
-      } catch {}
-
-      if (conta && Number(conta.valor_pago || 0) > 0) {
-        return res.status(400).json({
-          sucesso: false,
-          erro: 'A venda possui recebimento A Prazo. Estorne o recebimento antes de cancelar.',
-        });
-      }
-
-        const semBaixaEstoque = await vendaSemBaixaEstoque(id);
-        for (const item of semBaixaEstoque ? [] : itens.filter(i=>!hortifrutiPdv(i.ean))) {
-          let saldo = await get<any>(
-            `
-              SELECT id FROM estoque_saldos
-              WHERE produto_id = ? AND loja_id = ? AND local_id = ?
-              LIMIT 1
-            `,
-            [item.produto_id, venda.loja_id, venda.local_id]
-          );
-          if (!saldo) {
-            const novo = await run(
-              `
-                INSERT INTO estoque_saldos
-                  (produto_id, loja_id, local_id, quantidade, custo_medio)
-                VALUES (?, ?, ?, 0, 0)
-              `,
-              [item.produto_id, venda.loja_id, venda.local_id]
-            );
-            saldo = { id: novo.lastID };
-          }
-          await run(
-            `
-              UPDATE estoque_saldos
-              SET quantidade = quantidade + ?,
-                  atualizado_em = CURRENT_TIMESTAMP
-              WHERE id = ?
-            `,
-            [Number(item.quantidade), saldo.id]
-          );
-        }
-
-        if (conta) {
-          await run('DELETE FROM contas_receber WHERE id = ?', [conta.id]);
-        }
-
-        await run(
-          `
-            UPDATE vendas
-            SET status = 'CANCELADA',
-                cancelado_em = CURRENT_TIMESTAMP,
-                atualizado_em = CURRENT_TIMESTAMP,
-                observacao = CASE
-                  WHEN observacao IS NULL OR TRIM(observacao) = ''
-                    THEN ?
-                  ELSE observacao || ' | ' || ?
-                END
-            WHERE id = ?
-          `,
-          [`Cancelamento: ${motivo}`, `Cancelamento: ${motivo}`, id]
-        );
-
-        await run(
-          `
-            INSERT INTO vendas_correcoes
-              (venda_id, usuario_id, motivo, dados_antes, dados_depois)
-            VALUES (?, ?, ?, ?, ?)
-          `,
-          [
-            id,
-            usuarioId(req) || null,
-            motivo,
-            JSON.stringify({ venda, itens, contaReceber: conta || null }),
-            JSON.stringify({ status: 'CANCELADA' }),
-          ]
-        );
-
-        return { sucesso: true, mensagem: semBaixaEstoque ? 'Venda de teste cancelada sem alterar o estoque.' : 'Venda cancelada e estoque estornado.' };
-      });
-      if (!res.headersSent) res.json(resultado);
+      const usuario = await acesso(req);
+      res.json(await cancelarVendaGestao(usuario, Number(req.params.id), req.body?.motivo));
     } catch (error: any) {
-      res.status(400).json({
-        sucesso: false,
-        erro: error?.message || 'Não foi possível cancelar a venda.',
-      });
+      res.status(400).json({sucesso:false,erro:error?.message || 'Não foi possível cancelar a venda.'});
     }
   }
 );

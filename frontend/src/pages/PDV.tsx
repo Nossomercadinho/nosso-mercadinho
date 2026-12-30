@@ -14,6 +14,7 @@ import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 import Dialog from "../components/Dialog";
 import HistoricoVendasPDV from "../components/HistoricoVendasPDV";
+import SenhaCancelamentoPDV from "../components/SenhaCancelamentoPDV";
 import "./PDV.css";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -202,6 +203,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const [locais, setLocais] = useState<LocalPdv[]>([]);
   const [mercados, setMercados] = useState<MercadoCaixa[]>([]);
   const [configOperadores, setConfigOperadores] = useState(false);
+  const [configSenhaCancelamento,setConfigSenhaCancelamento]=useState(false);
   const [historicoVendasAberto, setHistoricoVendasAberto] = useState(false);
   const [podeConfigurar, setPodeConfigurar] = useState(false);
   const [listaOperadores, setListaOperadores] = useState('');
@@ -382,7 +384,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const leitorDisponivel = Boolean(
     contextoCarregado && sessao && localId && !finalizando &&
     (!sessao.matriz || (operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente)) &&
-    !esperaAberta && !historicoVendasAberto && !configOperadores && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !clienteLimite && !clienteRecebimento && !clienteHistorico && !hortiAberto && !(mobile && checkoutOpen)
+    !esperaAberta && !historicoVendasAberto && !configOperadores && !configSenhaCancelamento && !fecharAberto && !movimento && !rapido && !itemPreco && !cadastroClienteAberto && !clienteLimite && !clienteRecebimento && !clienteHistorico && !hortiAberto && !(mobile && checkoutOpen)
   );
 
   // O leitor USB simula um teclado. O campo é o foco padrão da tela, inclusive
@@ -1609,8 +1611,9 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           <button className="secondary-button" type="button" disabled={finalizando} onClick={descartarVendaEmEspera}>Cancelar venda em espera</button>
         </div>}
       </Dialog>
-      {historicoVendasAberto && <HistoricoVendasPDV close={()=>setHistoricoVendasAberto(false)}/>}
-      <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form></Dialog>
+      {historicoVendasAberto && <HistoricoVendasPDV close={()=>setHistoricoVendasAberto(false)} caixaAbertoId={sessao?.id} podeCancelar={Boolean(sessao?.matriz && operadorConfirmado && !sessao.caixaAnterior && !sessao.legado && !sessao.conferenciaPendente && String(sessao.operador||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^\s*\d+\s*[-–.]\s*/,'').trim().toUpperCase()==='MARCOS')} />}
+      <Dialog open={configOperadores} title="Operadores da Matriz" close={()=>{if(!salvandoOperacao)setConfigOperadores(false);}}><form className="cash-closing-form" onSubmit={salvarOperadores}><label>Login obrigatório do caixa<input type="email" required value={loginConfigurado} onChange={e=>setLoginConfigurado(e.target.value)} placeholder="Login da conta CAIXA" /></label><label>Um nome por linha<textarea rows={8} required value={listaOperadores} onChange={e=>setListaOperadores(e.target.value)} /></label><p>Os nomes ficam na base privada; selecionar um nome não concede acesso ao sistema.</p>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button type="submit" className="primary-button" disabled={salvandoOperacao}>Salvar operadores</button></form><button type="button" className="secondary-button pos-config-senha-cancelamento" disabled={salvandoOperacao} onClick={()=>{setConfigOperadores(false);setConfigSenhaCancelamento(true);}}>Cadastrar ou alterar senha de cancelamento de Marcos</button></Dialog>
+      {configSenhaCancelamento && podeConfigurar && <SenhaCancelamentoPDV lojaId={mercados.find(l=>l.matriz)?.id} close={()=>setConfigSenhaCancelamento(false)}/>}
       <Dialog open={Boolean(movimento) && !sessao?.conferenciaPendente} title={movimento==='TROCA'?'Troca de dinheiro':movimento} close={()=>{if(!salvandoOperacao)setMovimento('');}}><form className="cash-closing-form" onSubmit={salvarMovimento}><p>{movimento==='TROCA'?'Troca de notas/moedas pelo mesmo valor, sem alteração do saldo.':'Movimentação não compõe o faturamento.'}</p><label>Valor<CampoValor required min={.01} value={movValor} onChange={setMovValor}/></label><label>Motivo<textarea required value={movMotivo} onChange={e=>setMovMotivo(e.target.value)}/></label>{erroOperacao&&<p role="alert">{erroOperacao}</p>}<button className="primary-button" type="submit" disabled={salvandoOperacao}>Registrar</button></form></Dialog>
       <Dialog open={hortiAberto && !sessao?.conferenciaPendente} title="Produtos por peso — valor total" close={()=>{if(!hortiSalvando){cancelarProdutoPendente();setHortiAberto(false);}}}>
         <form className="cash-closing-form pos-adjust-form" onSubmit={salvarHorti}>
