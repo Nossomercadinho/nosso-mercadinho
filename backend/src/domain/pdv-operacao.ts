@@ -44,7 +44,10 @@ export function horarioConferenciaPendente(abertoEm: string, ultimo: { dia: stri
   const dia = diaPdv(agora);
   if (!Number.isFinite(aberto.getTime()) || diaPdv(aberto) !== dia) return null;
   const hora = relogioPdv.format(agora), horaAbertura = relogioPdv.format(aberto);
-  const horario = [...HORARIOS_CONFERENCIA_PDV].reverse().find(h => h <= hora && h > horaAbertura);
+  // A confirmação das 13h acontece somente na segunda-feira, no dia civil da Matriz.
+  const segundaFeira = new Date(dia + 'T00:00:00Z').getUTCDay() === 1;
+  const horario = [...HORARIOS_CONFERENCIA_PDV].reverse().find(h =>
+    (h !== '13:00' || segundaFeira) && h <= hora && h > horaAbertura);
   return horario && !(ultimo?.dia === dia && ultimo.horario >= horario) ? { dia, horario } : null;
 }
 
