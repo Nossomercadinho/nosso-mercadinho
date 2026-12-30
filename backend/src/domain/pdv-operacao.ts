@@ -37,17 +37,26 @@ export function somarFormas(formas: { formaPagamento: string; total: number }[])
 // Produção: frente de caixa exclusiva da Matriz. O opt-in explícito mantém
 // testes de compatibilidade de instalações multiloja anteriores.
 export const pdvExclusivoMatriz = () => process.env.PDV_PERMITIR_FILIAIS !== '1';
-export const HORARIOS_CONFERENCIA_PDV = ['09:00', '13:00', '14:00', '18:00', '19:00'];
+// Dias da semana no calendário da Matriz: 0=domingo, 1=segunda, ... 6=sábado.
+// Abertura normal do caixa continua exigindo seleção de operador em todos os dias.
+export const HORARIOS_CONFERENCIA_PDV: readonly (readonly string[])[] = [
+  [],                                    // Domingo
+  ['13:00', '18:00'],   // Segunda
+  ['14:00', '19:00'],            // Terça
+  ['14:00', '17:00', '19:00'],   // Quarta
+  ['14:00', '19:00'],            // Quinta
+  ['14:00', '19:00'],            // Sexta
+  [],                                    // Sábado
+];
 const relogioPdv = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 export function horarioConferenciaPendente(abertoEm: string, ultimo: { dia: string; horario: string } | null, agora = new Date()) {
   const aberto = new Date(abertoEm);
   const dia = diaPdv(agora);
   if (!Number.isFinite(aberto.getTime()) || diaPdv(aberto) !== dia) return null;
   const hora = relogioPdv.format(agora), horaAbertura = relogioPdv.format(aberto);
-  // A confirmação das 13h acontece somente na segunda-feira, no dia civil da Matriz.
-  const segundaFeira = new Date(dia + 'T00:00:00Z').getUTCDay() === 1;
-  const horario = [...HORARIOS_CONFERENCIA_PDV].reverse().find(h =>
-    (h !== '13:00' || segundaFeira) && h <= hora && h > horaAbertura);
+  // Usa o dia civil de São Paulo, inclusive quando o UTC já virou o dia.
+  const diaSemana = new Date(dia + 'T00:00:00Z').getUTCDay();
+  const horario = [...(HORARIOS_CONFERENCIA_PDV[diaSemana] || [])].reverse().find(h => h <= hora && h > horaAbertura);
   return horario && !(ultimo?.dia === dia && ultimo.horario >= horario) ? { dia, horario } : null;
 }
 
