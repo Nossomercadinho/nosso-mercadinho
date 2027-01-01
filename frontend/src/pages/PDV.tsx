@@ -253,7 +253,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   const leiturasNaoResolvidas = leiturasPendentes > 0 || filaLeituras.falhas.length > 0;
   const leituraEmDialogo = useRef<LeituraPdv<ProdutoPdv> | null>(null);
   const [leitorEmFoco, setLeitorEmFoco] = useState(false);
-  const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("PIX");
+  const [formaPagamento, setFormaPagamento] = useState<FormaPagamento | null>(null);
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
   const [observacaoVenda, setObservacaoVenda] = useState('');
   const [vendaEmEspera, setVendaEmEspera] = useState<VendaEmEspera<ItemCarrinho>|null>(null);
@@ -826,8 +826,15 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     } catch(error) {setErroPreco(error instanceof Error ? error.message : 'Não foi possível salvar o preço.');}
     finally {setSalvandoPreco(false);}
   }
+  function resetarPagamentoAoEsvaziar(produtoId: number) {
+    if (itens.length!==1 || itens[0].produtoId!==produtoId) return;
+    setFormaPagamento(null);setPagamentosExtras([]);setRecebido('');
+    buscaClienteVersao.current++;buscaClienteAbort.current?.abort();
+    setBuscaClienteAberta(false);setBuscandoClientes(false);setClienteBusca('');setClientesPrazo([]);setClienteSelecionado(null);
+  }
   function alterarQuantidade(produtoId: number, novaQuantidade: number) {
     setErro("");
+    if (novaQuantidade<=0) resetarPagamentoAoEsvaziar(produtoId);
 
     setItens((atuais) =>
       atuais.flatMap((item) => {
@@ -852,6 +859,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   }
 
   function removerItem(produtoId: number) {
+    resetarPagamentoAoEsvaziar(produtoId);
     setItens((atuais) => atuais.filter((item) => item.produtoId !== produtoId));
     setErro("");
     window.setTimeout(() => inputEan.current?.focus(), 0);
@@ -868,7 +876,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     setItens([]); setPaginaCarrinho(1);
     setObservacaoVenda('');
     setEan("");
-    setFormaPagamento("PIX");
+    setFormaPagamento(null);
     buscaClienteVersao.current++;
     buscaClienteAbort.current?.abort();
     setBuscaClienteAberta(false);
@@ -1012,7 +1020,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       setCheckoutOpen(false);
       setRecebido("");
       setEan("");
-      setFormaPagamento("PIX");
+      setFormaPagamento(null);
       buscaClienteVersao.current++;
       buscaClienteAbort.current?.abort();
       setBuscaClienteAberta(false);
@@ -1189,7 +1197,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     ['A_PRAZO','A prazo','users']
   ];
   const nomeFormaPrincipal = formas.find(f=>f[0]===formaPagamento)?.[1] || formaPagamento;
-  const proximaParcela = prepararProximaParcelaPdv(total,formaPagamento,pagamentosExtras,formas.map(f=>f[0]));
+  const proximaParcela = prepararProximaParcelaPdv(total,formaPagamento,pagamentosExtras);
   const notaDaVenda = (
     <label className="pos-sale-note">Observação da venda (opcional)<textarea rows={2} maxLength={1000} value={observacaoVenda} onChange={e=>setObservacaoVenda(e.target.value)} placeholder="Ex.: cliente procurou um produto que não temos" /></label>
   );
@@ -1209,7 +1217,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       </div>
       <div className="pos-checkout-body">
         <fieldset className="pos-payment-methods" ref={paymentFieldset}>
-          <legend>{pagamentosExtras.length ? (pagamento.erro ? 'Escolha o próximo meio de pagamento' : `Próximo pagamento: ${moeda(Math.max(0,pagamento.restante))}`) : 'Escolha o pagamento'}</legend>
+          <legend>{pagamentosExtras.length ? `Próximo pagamento: ${moeda(Math.max(0,pagamento.restante))}` : 'Escolha o pagamento'}</legend>
           {formas.map(([value, label, icon]) => (
             <button
               key={value}
@@ -1217,6 +1225,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               className={formaPagamento === value ? "selected" : ""}
               data-forma={value}
               aria-pressed={formaPagamento === value}
+              disabled={!itens.length || finalizando}
               onClick={() => {
                 setFormaPagamento(value);
                 setErro("");
@@ -1241,7 +1250,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label={`Forma da parcela ${i+1}`} value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><CampoValor aria-label={`Valor da parcela ${i+1}`} min={.01} value={p.valor} onChange={valor=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
           <button type="button" className="secondary-button" onClick={()=>{if(proximaParcela){setPagamentosExtras(proximaParcela.parcelas);setFormaPagamento(proximaParcela.formaPrincipal);setErro('');}}} disabled={!proximaParcela}>{pagamentosExtras.length ? '+ Outro meio de pagamento' : '+ Pagamento misto'}</button>
           {pagamentosExtras.length>0 && <div className={`pos-mixed-summary ${pagamento.erro?'pos-mixed-invalid':pagamento.restante===0?'pos-mixed-complete':''}`} aria-live="polite">
-            {pagamento.erro ? <strong>{pagamento.erro}</strong> : pagamento.restante===0 ? <strong>✓ Pagamento completo: {moeda(total)}</strong> : <strong>Saldo automático em {nomeFormaPrincipal}: {moeda(pagamento.restante)}</strong>}
+            {pagamento.erro ? <strong>{pagamento.faltaForma && pagamento.erro==='Escolha a forma de pagamento para o valor restante.' ? `Falta escolher a forma para ${moeda(pagamento.restante)}` : pagamento.erro}</strong> : pagamento.restante===0 ? <strong>✓ Pagamento completo: {moeda(total)}</strong> : <strong>Saldo automático em {nomeFormaPrincipal}: {moeda(pagamento.restante)}</strong>}
             {!pagamento.erro && <div className="pos-mixed-distribution">{pagamento.pagamentos.map(p=><span key={p.forma}>{formas.find(f=>f[0]===p.forma)?.[1] || p.forma}: <b>{moeda(p.valor)}</b></span>)}</div>}
           </div>}
         </div>}
@@ -1307,7 +1316,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             finalizando ||
             leiturasNaoResolvidas || !!ean.trim() ||
             !itens.length ||
-            !localId ||
+            !localId || !!pagamento.erro || !pagamento.pagamentos.length ||
             (temPrazo && (!clienteSelecionado || numero(clienteSelecionado.creditoBloqueado)>0 || clienteSelecionado.limiteAposQuitacao != null || (!podeCadastrarCliente(sessao?.operador) && (numero(clienteSelecionado.limiteCredito)<=0 || valorPrazo>numero(clienteSelecionado.limiteDisponivel)+.009))))
           }
         >
@@ -1316,7 +1325,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           <span>{moeda(total)}</span>
         </button>
         <p className="pos-checkout-note">
-          Confira o recebimento antes de concluir.
+          {pagamento.faltaForma && itens.length ? 'Escolha a forma de pagamento para liberar a conclusão.' : 'Confira o recebimento antes de concluir.'}
         </p>
       </div>
     </>

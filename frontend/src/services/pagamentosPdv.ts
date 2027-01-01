@@ -3,7 +3,7 @@
 // é destinado à forma principal. Não envia parcelas de valor zero.
 export function calcularPagamentoPdv<F extends string>(
   total: number,
-  formaPrincipal: F,
+  formaPrincipal: F | null,
   parcelas: readonly {forma:F;valor:string}[],
 ) {
   const totalCentavos = Math.round(total*100);
@@ -23,11 +23,14 @@ export function calcularPagamentoPdv<F extends string>(
   const restanteCentavos = totalCentavos-informadoCentavos;
   if (restanteCentavos<0) erro ||= 'O valor informado nas parcelas ultrapassa o total da venda.';
   if (!Number.isSafeInteger(totalCentavos) || totalCentavos<=0) erro ||= 'Adicione produtos à venda.';
-  if (restanteCentavos>0) {
+  const faltaForma = restanteCentavos>0 && !formaPrincipal;
+  if (faltaForma) erro ||= 'Escolha a forma de pagamento para o valor restante.';
+  if (restanteCentavos>0 && formaPrincipal) {
     centavosPorForma.set(formaPrincipal,(centavosPorForma.get(formaPrincipal)||0)+restanteCentavos);
   }
   return {
     erro,
+    faltaForma,
     informado: informadoCentavos/100,
     restante: restanteCentavos/100,
     dinheiro: ([...centavosPorForma].find(([forma])=>forma==='DINHEIRO')?.[1]||0)/100,
@@ -35,22 +38,18 @@ export function calcularPagamentoPdv<F extends string>(
   };
 }
 
-// No misto, a forma já escolhida é a parcela editável e o próximo meio recebe
-// automaticamente o saldo. Nunca escolher A_PRAZO automaticamente.
+// A forma escolhida vira uma parcela editável; a próxima deve ser escolhida
+// pelo operador, sem sugerir ou selecionar automaticamente nenhum meio.
 export function prepararProximaParcelaPdv<F extends string>(
   total: number,
-  formaPrincipal: F,
+  formaPrincipal: F | null,
   parcelas: readonly {forma:F;valor:string}[],
-  formas: readonly F[],
 ) {
+  if (!formaPrincipal) return null;
   const atual = calcularPagamentoPdv(total,formaPrincipal,parcelas);
   if (atual.erro || atual.restante<=0 || parcelas.length>=5) return null;
-  const usadas = new Set([formaPrincipal,...parcelas.map(p=>p.forma)]);
-  const proximas = formas.filter(f=>f!=='A_PRAZO' && f!==formaPrincipal);
-  const proximaForma = proximas.find(f=>!usadas.has(f)) ?? proximas[0];
-  if (!proximaForma) return null;
   return {
-    formaPrincipal:proximaForma,
+    formaPrincipal:null,
     parcelas:[...parcelas,{forma:formaPrincipal,valor:parcelas.length ? atual.restante.toFixed(2).replace('.',',') : ''}],
   };
 }
