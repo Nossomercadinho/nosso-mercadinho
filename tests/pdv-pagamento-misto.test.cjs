@@ -23,14 +23,13 @@ test('saldo positivo vai para a forma selecionada e valores da mesma forma são 
   const s=calcularPagamentoPdv(0.1+0.2,'PIX',[{forma:'DINHEIRO',valor:'0.10'},{forma:'DINHEIRO',valor:'0.20'}]);
   assert.equal(s.erro,'');assert.deepEqual(s.pagamentos,[{forma:'DINHEIRO',valor:.3}]);
 });
-test('pagamentos maiores que o total, vazios, negativos, inválidos ou misturados a crédito a prazo são barrados',async()=>{
+test('pagamentos maiores que o total, vazios, negativos ou inválidos são barrados',async()=>{
   const {calcularPagamentoPdv}=await carregar();
   for(const valor of ['10.01','','0','-1','abc','Infinity']){
     const r=calcularPagamentoPdv(10,'PIX',[{forma:'DINHEIRO',valor}]);
     assert.ok(r.erro);assert.deepEqual(r.pagamentos,[]);
   }
-  assert.ok(calcularPagamentoPdv(10,'A_PRAZO',[{forma:'DINHEIRO',valor:'1'}]).erro);
-  assert.ok(calcularPagamentoPdv(10,'PIX',[{forma:'A_PRAZO',valor:'1'}]).erro);
+  assert.ok(calcularPagamentoPdv(10,'PIX',[{forma:'A_PRAZO',valor:'11'}]).erro);
 });
 test('pagamento simples e venda a prazo permanecem válidos',async()=>{
   const {calcularPagamentoPdv}=await carregar();
@@ -40,4 +39,14 @@ test('pagamento simples e venda a prazo permanecem válidos',async()=>{
     assert.deepEqual(r.pagamentos,[{forma,valor:17.49}]);
     assert.equal(r.dinheiro,forma==='DINHEIRO'?17.49:0);
   }
+});
+
+test('A prazo no misto: parcela explícita, saldo restante, agrupamento e ausência de parcela zero',async()=>{
+  const {calcularPagamentoPdv}=await carregar();
+  const a=calcularPagamentoPdv(100,'PIX',[{forma:'A_PRAZO',valor:'30'},{forma:'DINHEIRO',valor:'20'}]);
+  assert.equal(a.erro,'');assert.equal(a.dinheiro,20);assert.deepEqual(a.pagamentos,[{forma:'A_PRAZO',valor:30},{forma:'DINHEIRO',valor:20},{forma:'PIX',valor:50}]);
+  const b=calcularPagamentoPdv(100,'A_PRAZO',[{forma:'PIX',valor:'70'},{forma:'A_PRAZO',valor:'10'}]);
+  assert.equal(b.erro,'');assert.deepEqual(b.pagamentos,[{forma:'PIX',valor:70},{forma:'A_PRAZO',valor:30}]);
+  const c=calcularPagamentoPdv(100,'A_PRAZO',[{forma:'PIX',valor:'100'}]);
+  assert.equal(c.erro,'');assert.deepEqual(c.pagamentos,[{forma:'PIX',valor:100}]);
 });
