@@ -17,9 +17,6 @@ export function calcularPagamentoPdv<F extends string>(
       erro ||= 'Informe um valor positivo em cada parcela do pagamento misto.';
       continue;
     }
-    if (parcela.forma==='A_PRAZO' || formaPrincipal==='A_PRAZO') {
-      erro ||= 'Venda a prazo não pode ser combinada com outras formas de pagamento.';
-    }
     informadoCentavos += centavos;
     centavosPorForma.set(parcela.forma,(centavosPorForma.get(parcela.forma)||0)+centavos);
   }

@@ -377,6 +377,9 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
   );
 
   const pagamento = calcularPagamentoPdv(total, formaPagamento, pagamentosExtras);
+  const valorPrazo = pagamento.pagamentos.find(p=>p.forma==='A_PRAZO')?.valor ?? 0;
+  const temPrazo = valorPrazo > 0;
+  const selecionouPrazo = formaPagamento==='A_PRAZO' || pagamentosExtras.some(p=>p.forma==='A_PRAZO');
 
   const quantidadeTotal = useMemo(
     () => itens.reduce((soma, item) => soma + item.quantidade, 0),
@@ -939,7 +942,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
 
 
     let autorizarExcessoCredito=false;
-    if (formaPagamento === "A_PRAZO") {
+    if (temPrazo) {
       if (!clienteSelecionado) {
         setErro("Selecione um cliente cadastrado para a venda A PRAZO.");
         return;
@@ -948,12 +951,12 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
       const limite = numero(clienteSelecionado.limiteCredito);
       const saldo = numero(clienteSelecionado.saldoDevedor);
       const disponivel = clienteSelecionado.limiteDisponivel != null ? numero(clienteSelecionado.limiteDisponivel) : Math.max(0, limite - saldo);
-      if (limite <= 0 || total > disponivel + 0.009) {
+      if (limite <= 0 || valorPrazo > disponivel + 0.009) {
         if (!sessao.matriz || !podeCadastrarCliente(sessao.operador)) {
           setErro(limite<=0 ? "Cliente BLOQUEADO: limite de crédito não definido." : `Crédito insuficiente. Disponível: ${moeda(disponivel)}.`);
           return;
         }
-        if (!window.confirm(`AUTORIZAR VENDA ACIMA DO LIMITE?\nCliente: ${clienteSelecionado.nome}\nLimite: ${moeda(limite)}\nEm aberto: ${moeda(clienteSelecionado.saldoDevedorGlobal ?? saldo)}\nDisponível: ${moeda(disponivel)}\nVenda: ${moeda(total)}\n\nA autorização será registrada em seu nome.`)) return;
+        if (!window.confirm(`AUTORIZAR VENDA ACIMA DO LIMITE?\nCliente: ${clienteSelecionado.nome}\nLimite: ${moeda(limite)}\nEm aberto: ${moeda(clienteSelecionado.saldoDevedorGlobal ?? saldo)}\nDisponível: ${moeda(disponivel)}\nVenda: ${moeda(total)}\nParcela a prazo: ${moeda(valorPrazo)}\n\nA autorização será registrada em seu nome.`)) return;
         autorizarExcessoCredito=true;
       }
     }
@@ -979,7 +982,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           })),
           pagamentos: pagamento.pagamentos,
           cliente:
-            formaPagamento === "A_PRAZO" && clienteSelecionado
+            temPrazo && clienteSelecionado
               ? {
                   id: clienteSelecionado.id,
                   nome: clienteSelecionado.nome,
@@ -1186,7 +1189,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
     ['A_PRAZO','A prazo','users']
   ];
   const nomeFormaPrincipal = formas.find(f=>f[0]===formaPagamento)?.[1] || formaPagamento;
-  const proximaForma = formas.find(f=>f[0]!=='A_PRAZO' && f[0]!==formaPagamento && !pagamentosExtras.some(p=>p.forma===f[0]))?.[0] || formas.find(f=>f[0]!=='A_PRAZO' && !pagamentosExtras.some(p=>p.forma===f[0]))?.[0];
+  const proximaForma = formas.find(f=>f[0]!==formaPagamento && !pagamentosExtras.some(p=>p.forma===f[0]))?.[0] || formas.find(f=>!pagamentosExtras.some(p=>p.forma===f[0]))?.[0];
   const notaDaVenda = (
     <label className="pos-sale-note">Observação da venda (opcional)<textarea rows={2} maxLength={1000} value={observacaoVenda} onChange={e=>setObservacaoVenda(e.target.value)} placeholder="Ex.: cliente procurou um produto que não temos" /></label>
   );
@@ -1215,8 +1218,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
               data-forma={value}
               aria-pressed={formaPagamento === value}
               onClick={() => {
-                if(value==='A_PRAZO' && pagamentosExtras.some(p=>numero(p.valor)>0) && !window.confirm('Trocar para venda a prazo e limpar os valores do pagamento misto?')) return;
-                setFormaPagamento(value); if(value==='A_PRAZO')setPagamentosExtras([]);
+                setFormaPagamento(value);
                 setErro("");
               }}
             >
@@ -1226,7 +1228,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             </button>
           ))}
         </fieldset>
-        {formaPagamento === 'A_PRAZO' && sessao?.matriz && <div className="pos-credit-actions">
+        {selecionouPrazo && sessao?.matriz && <div className="pos-credit-actions">
           <button type="button" className="pos-credit-edit" disabled={finalizando || !!sessao.conferenciaPendente || !!motivoLimiteIndisponivel}
             onClick={()=>{if(clienteSelecionado) abrirLimiteCliente(clienteSelecionado);else {setBuscaClienteAberta(true);campoBuscaCliente.current?.focus();}}}
             title={motivoLimiteIndisponivel || 'Selecione o cliente para alterar o limite de crédito'}><Icon name="wallet" size={17}/> Alterar limite</button>
@@ -1235,8 +1237,8 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
           {!clienteSelecionado && !motivoLimiteIndisponivel && <small className="pos-credit-action-hint">Selecione o cliente abaixo para alterar o limite.</small>}
         </div>}
         <div className="pos-payment-details">
-        {sessao?.matriz && formaPagamento !== 'A_PRAZO' && <div className="pos-mixed">
-          {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label={`Forma da parcela ${i+1}`} value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.filter(f=>f[0]!=='A_PRAZO').map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><CampoValor aria-label={`Valor da parcela ${i+1}`} min={.01} value={p.valor} onChange={valor=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
+        {sessao?.matriz && <div className="pos-mixed">
+          {pagamentosExtras.map((p,i)=><div className="pos-mixed-row" key={i}><select aria-label={`Forma da parcela ${i+1}`} value={p.forma} onChange={e=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,forma:e.target.value as FormaPagamento}:x))}>{formas.map(f=><option value={f[0]} key={f[0]}>{f[1]}</option>)}</select><CampoValor aria-label={`Valor da parcela ${i+1}`} min={.01} value={p.valor} onChange={valor=>setPagamentosExtras(v=>v.map((x,j)=>j===i?{...x,valor}:x))}/><button type="button" onClick={()=>setPagamentosExtras(v=>v.filter((_,j)=>i!==j))}>Remover</button></div>)}
           <button type="button" className="secondary-button" onClick={()=>{if(proximaForma)setPagamentosExtras(v=>[...v,{forma:proximaForma,valor:''}]);}} disabled={pagamentosExtras.length>=5 || !proximaForma}>+ Pagamento misto</button>
           {pagamentosExtras.length>0 && <div className={`pos-mixed-summary ${pagamento.erro?'pos-mixed-invalid':pagamento.restante===0?'pos-mixed-complete':''}`} aria-live="polite">
             {pagamento.erro ? <strong>{pagamento.erro}</strong> : pagamento.restante===0 ? <strong>✓ Pagamento completo: {moeda(total)}</strong> : <strong>Falta {moeda(pagamento.restante)} em {nomeFormaPrincipal}</strong>}
@@ -1256,10 +1258,10 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             </div>
           </div>
         )}
-        {formaPagamento === "A_PRAZO" && (
+        {selecionouPrazo && (
           <div className="pos-credit">
             <label>
-              Cliente cadastrado
+              Cliente cadastrado{temPrazo && ` · A prazo: ${moeda(valorPrazo)}`}
               <input
                 ref={campoBuscaCliente}
                 value={clienteBusca}
@@ -1283,7 +1285,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
                 <div className="pos-credit-title"><strong className="pos-credit-name">{clienteSelecionado.nome}{numero(clienteSelecionado.creditoBloqueado)>0 && <span className="pos-no-credit-label">NÃO VENDER MAIS FIADO</span>}</strong><button type="button" className="pos-cliente-historico-button" onClick={()=>void abrirHistoricoCliente(clienteSelecionado)}><Icon name="clock" size={15}/> Histórico</button></div>
                 <div className="pos-credit-values">{sessao?.matriz && numero(clienteSelecionado.saldoDevedor)>0 ? <button type="button" className="pos-receber-saldo" disabled={finalizando || !!sessao.conferenciaPendente} onClick={()=>abrirRecebimentoCliente(clienteSelecionado)}><span>Em aberto</span><b>{moeda(clienteSelecionado.saldoDevedor)}</b><small>Receber pagamento</small></button> : <span>Em aberto <b>{moeda(clienteSelecionado.saldoDevedorGlobal ?? clienteSelecionado.saldoDevedor)}</b></span>}<span>Limite de crédito <b>{moeda(clienteSelecionado.limiteCredito)}</b></span><span>Disponível para venda <b>{moeda(clienteSelecionado.limiteDisponivel)}</b></span></div>
                 {numero(clienteSelecionado.creditoBloqueado)>0 ? null : clienteSelecionado.limiteAposQuitacao != null ? <small className="pos-client-blocked">{"BLOQUEADO até quitar. Limite após quitação: "+moeda(clienteSelecionado.limiteAposQuitacao)+(operadorMarcosPdv(sessao?.operador)?". Marcos pode liberar com senha.":"")}</small> : numero(clienteSelecionado.limiteCredito)<=0 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Sem limite cadastrado. Venda só com sua autorização." : "Aguardando liberação do limite pela administração."}</small>}
-                {numero(clienteSelecionado.limiteCredito)>0 && total>numero(clienteSelecionado.limiteDisponivel)+.009 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Acima do limite — confirme a autorização ao concluir." : "Crédito insuficiente — venda a prazo bloqueada."}</small>}
+                {numero(clienteSelecionado.limiteCredito)>0 && valorPrazo>numero(clienteSelecionado.limiteDisponivel)+.009 && <small className="pos-client-blocked">{podeCadastrarCliente(sessao?.operador) ? "Acima do limite — confirme a autorização ao concluir." : "Crédito insuficiente — venda a prazo bloqueada."}</small>}
               </div>
             )}
           </div>
@@ -1306,7 +1308,7 @@ export default function PDV({ podeConsultarHistorico, onLogout }: PDVProps) {
             leiturasNaoResolvidas || !!ean.trim() ||
             !itens.length ||
             !localId ||
-            (formaPagamento === "A_PRAZO" && (!clienteSelecionado || numero(clienteSelecionado.creditoBloqueado)>0 || clienteSelecionado.limiteAposQuitacao != null || (!podeCadastrarCliente(sessao?.operador) && (numero(clienteSelecionado.limiteCredito)<=0 || total>numero(clienteSelecionado.limiteDisponivel)+.009))))
+            (temPrazo && (!clienteSelecionado || numero(clienteSelecionado.creditoBloqueado)>0 || clienteSelecionado.limiteAposQuitacao != null || (!podeCadastrarCliente(sessao?.operador) && (numero(clienteSelecionado.limiteCredito)<=0 || valorPrazo>numero(clienteSelecionado.limiteDisponivel)+.009))))
           }
         >
           <Icon name="check" size={20} />
