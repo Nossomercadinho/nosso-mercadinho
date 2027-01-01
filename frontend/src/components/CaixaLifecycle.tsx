@@ -1,6 +1,6 @@
 import CampoValor from './CampoValor';
 import { calcularVariacaoCaixa, exibirVariacaoCaixa } from '../services/variacaoCaixaPdv';
-import { totaisMovimentosCaixa } from '../services/movimentosCaixa';
+import { totaisMovimentosCaixa, calcularTotalConferidoCaixa } from '../services/movimentosCaixa';
 import type { MovimentoCaixa } from '../services/movimentosCaixa';
 import { apiFetch } from '../services/apiClient';
 import { useEffect, useState } from 'react';
@@ -111,6 +111,8 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
   const movimentos = totaisMovimentosCaixa(resumo?.movimentos);
   const valoresPreenchidos = contado !== '' && (!session.matriz || (conferidos.laranja !== '' && conferidos.amarela !== '' && retirada !== ''));
   const totalDinheiroConferido = (Math.round(Number(contado)*100)+Math.round(Number(retirada)*100))/100;
+  const totalRecebidoSistema = resumo?.totalEntradas ?? (resumo ? Math.round((Number(resumo.dinheiro)+laranja+amarela)*100)/100 : 0);
+  const totalConferido = calcularTotalConferidoCaixa(session.saldoInicial,contado,retirada,conferidos.laranja,conferidos.amarela,movimentos);
   const difere = (valor:string, esperado:number) => valor!=='' && Math.round(Number(valor)*100)!==Math.round(esperado*100);
   const divergencia = Boolean(resumo && (session.matriz ? ((contado!=='' && retirada!=='' && Math.round(totalDinheiroConferido*100)!==Math.round(resumo.valorEsperado*100)) || difere(conferidos.laranja,laranja) || difere(conferidos.amarela,amarela)) : difere(contado,resumo.valorEsperado)));
   return <Dialog open={open} title={`Fechar caixa #${session.id}`} close={() => { if (!saving) close(); }}><form className="cash-closing-form" onSubmit={fechar}>
@@ -120,6 +122,10 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
       {session.modoTeste && <p className="cash-closing-test">Modo teste — fechamento somente no histórico.</p>}
       {session.legado && <p className="cash-closing-test">O fechamento diário anterior será preservado.</p>}
       <div className="cash-closing-simple">
+        <div className="cash-close-opening" aria-label="Total de vendas do expediente">
+          <div><strong>Total de vendas{session.modoTeste ? ' (teste)' : ''}</strong><small>{resumo.quantidadeVendas} venda(s) · Inclui a prazo: {moeda(resumo.totalAPrazo ?? 0)}</small><small>Total de recebimentos no sistema: {moeda(totalRecebidoSistema)}</small></div>
+          <output>{moeda(resumo.totalVendas)}</output>
+        </div>
         <div className="cash-close-opening" aria-label="Caixa inicial, somente leitura">
           <div><strong><Icon name="shield" size={16}/> Caixa inicial</strong><small>Valor registrado na abertura · não editável</small></div>
           <output aria-label="Valor do caixa inicial">{moeda(session.saldoInicial)}</output>
@@ -148,6 +154,10 @@ export function FechamentoCaixa({ open, session, close, onClosed }: { open: bool
           <CampoValor required aria-label="Retirada" value={retirada} onChange={setRetirada}/>
           {contado!=='' && retirada!=='' && <small>Dinheiro total conferido: {moeda(totalDinheiroConferido)} · Sistema: {moeda(resumo.valorEsperado)}</small>}
         </label>
+        <div className="cash-close-opening" aria-label="Total recebido conferido">
+          <div><strong>Total conferido</strong><small>Dinheiro + máquinas, sem fundo inicial e com ajuste de movimentos.</small></div>
+          <output aria-live="polite">{totalConferido===null ? '—' : moeda(totalConferido)}</output>
+        </div>
       </div>
       {divergencia && <label className="cash-close-reason">Motivo da diferença<textarea required rows={2} maxLength={1000} value={observacao} onChange={event=>setObservacao(event.target.value)} placeholder="Informe o motivo da diferença na conferência."/></label>}
     </> : <>
