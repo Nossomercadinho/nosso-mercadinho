@@ -792,11 +792,12 @@ export async function criarVenda(dados: CriarVendaPayload) {
       throw new Error('Forma de pagamento A PRAZO inválida.');
     }
 
+    const valorPrazo = pagamentosPrazo[0]?.valor ?? 0;
     const vendaAPrazo = pagamentosPrazo.length === 1;
 
-    if (vendaAPrazo && pagamentos.length !== 1) {
+    if (!matriz && vendaAPrazo && pagamentos.length !== 1) {
       throw new Error(
-        'Nesta versão, A PRAZO deve ser a única forma de pagamento da venda.'
+        'Pagamento misto com A PRAZO é exclusivo da Matriz.'
       );
     }
 
@@ -826,13 +827,13 @@ export async function criarVenda(dados: CriarVendaPayload) {
       if (Number(credito.cliente.creditoBloqueado) || credito.cliente.limiteAposQuitacao != null) throw new Error(`Cliente ${credito.cliente.nome} está BLOQUEADO para venda A PRAZO.`);
       const permitido=matriz && podeCadastrarClientePdv(dados.operador);
       if (dados.autorizarExcessoCredito === true && !permitido) throw new Error('Somente Marcos e Ana Flavia podem autorizar venda acima do limite.');
-      if (credito.limiteCredito <= 0 || total > credito.limiteDisponivel + 0.009) {
-        const falta = arredondar(Math.max(0,total - credito.limiteDisponivel));
+      if (credito.limiteCredito <= 0 || valorPrazo > credito.limiteDisponivel + 0.009) {
+        const falta = arredondar(Math.max(0,valorPrazo - credito.limiteDisponivel));
         if (!permitido || dados.autorizarExcessoCredito !== true) {
           if (credito.limiteCredito<=0) throw new Error(`Cliente ${credito.cliente.nome} está BLOQUEADO para venda A PRAZO: limite de crédito não definido.`);
           throw new Error(`Crédito insuficiente. Limite: R$ ${credito.limiteCredito.toFixed(2)} | Em aberto: R$ ${credito.saldoDevedor.toFixed(2)} | Disponível: R$ ${credito.limiteDisponivel.toFixed(2)} | Faltam: R$ ${falta.toFixed(2)}.`);
         }
-        autorizacaoCredito={clienteId,operador:dados.operador,limiteCredito:credito.limiteCredito,saldoDevedor:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel,valorVenda:total,excesso:falta,modoTeste};
+        autorizacaoCredito={clienteId,operador:dados.operador,limiteCredito:credito.limiteCredito,saldoDevedor:credito.saldoDevedor,limiteDisponivel:credito.limiteDisponivel,valorVenda:total,valorPrazo,excesso:falta,modoTeste};
       }
     }
 
@@ -999,7 +1000,7 @@ export async function criarVenda(dados: CriarVendaPayload) {
             status
           ) VALUES (?, ?, ?, 0, ?, 'ABERTO')
         `,
-        [venda.lastID, clienteId, total, total]
+        [venda.lastID, clienteId, valorPrazo, valorPrazo]
       );
     }
 
