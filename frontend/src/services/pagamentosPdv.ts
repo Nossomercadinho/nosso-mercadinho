@@ -34,3 +34,23 @@ export function calcularPagamentoPdv<F extends string>(
     pagamentos: erro ? [] : [...centavosPorForma].map(([forma,centavos])=>({forma,valor:centavos/100})),
   };
 }
+
+// No misto, a forma já escolhida é a parcela editável e o próximo meio recebe
+// automaticamente o saldo. Nunca escolher A_PRAZO automaticamente.
+export function prepararProximaParcelaPdv<F extends string>(
+  total: number,
+  formaPrincipal: F,
+  parcelas: readonly {forma:F;valor:string}[],
+  formas: readonly F[],
+) {
+  const atual = calcularPagamentoPdv(total,formaPrincipal,parcelas);
+  if (atual.erro || atual.restante<=0 || parcelas.length>=5) return null;
+  const usadas = new Set([formaPrincipal,...parcelas.map(p=>p.forma)]);
+  const proximas = formas.filter(f=>f!=='A_PRAZO' && f!==formaPrincipal);
+  const proximaForma = proximas.find(f=>!usadas.has(f)) ?? proximas[0];
+  if (!proximaForma) return null;
+  return {
+    formaPrincipal:proximaForma,
+    parcelas:[...parcelas,{forma:formaPrincipal,valor:parcelas.length ? atual.restante.toFixed(2).replace('.',',') : ''}],
+  };
+}

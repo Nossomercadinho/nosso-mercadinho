@@ -50,3 +50,25 @@ test('A prazo no misto: parcela explícita, saldo restante, agrupamento e ausên
   const c=calcularPagamentoPdv(100,'A_PRAZO',[{forma:'PIX',valor:'100'}]);
   assert.equal(c.erro,'');assert.deepEqual(c.pagamentos,[{forma:'PIX',valor:100}]);
 });
+
+
+test('misto mantém o primeiro meio escolhido e atribui o saldo automaticamente ao próximo',async()=>{
+  const {calcularPagamentoPdv,prepararProximaParcelaPdv}=await carregar();
+  const formas=['PIX','DINHEIRO','DEBITO_AMARELA','A_PRAZO'];
+  const primeira=prepararProximaParcelaPdv(100,'DINHEIRO',[],formas);
+  assert.equal(primeira.formaPrincipal,'PIX');
+  assert.deepEqual(primeira.parcelas,[{forma:'DINHEIRO',valor:''}]);
+  primeira.parcelas[0].valor='37,45';
+  const resultado=calcularPagamentoPdv(100,primeira.formaPrincipal,primeira.parcelas);
+  assert.equal(resultado.restante,62.55);assert.deepEqual(resultado.pagamentos,[{forma:'DINHEIRO',valor:37.45},{forma:'PIX',valor:62.55}]);
+  assert.deepEqual(calcularPagamentoPdv(100,'A_PRAZO',primeira.parcelas).pagamentos,[{forma:'DINHEIRO',valor:37.45},{forma:'A_PRAZO',valor:62.55}]);
+  const terceira=prepararProximaParcelaPdv(100,primeira.formaPrincipal,primeira.parcelas,formas);
+  assert.equal(terceira.formaPrincipal,'DEBITO_AMARELA');
+  assert.equal(terceira.parcelas[1].valor,'62,55');
+  terceira.parcelas[1].valor='20';
+  assert.equal(calcularPagamentoPdv(100,terceira.formaPrincipal,terceira.parcelas).restante,42.55);
+  assert.equal(prepararProximaParcelaPdv(100,'PIX',[{forma:'DINHEIRO',valor:'100'}],formas),null);
+  assert.equal(prepararProximaParcelaPdv(100,'PIX',[{forma:'DINHEIRO',valor:'101'}],formas),null);
+  assert.equal(prepararProximaParcelaPdv(100,'PIX',[{forma:'DINHEIRO',valor:''}],formas),null);
+  assert.notEqual(prepararProximaParcelaPdv(100,'DEBITO_AMARELA',[{forma:'DINHEIRO',valor:'20'},{forma:'PIX',valor:'20'}],formas).formaPrincipal,'A_PRAZO');
+});
