@@ -531,6 +531,23 @@ test('caixas, operadores e isolamento entre mercados', { timeout: 60000 }, async
     const saldoDepoisPrimeira=(await request('/api/clientes-prazo?q='+encodeURIComponent(liberado.nome),cashier.token)).clientes.find(c=>c.id===liberado.id);
     assert.equal(saldoDepoisPrimeira.saldoDevedorGlobal,10);assert.equal(saldoDepoisPrimeira.limiteDisponivel,15.5);
     await request('/api/vendas',cashier.token,'POST',{...saleM(2,'A_PRAZO'),operador:'Operador Um',cliente:{id:liberado.id}},400);
+    const mistoBody={...saleM(2,'PIX'),operador:'Operador Um',pagamentos:[{forma:'PIX',valor:15},{forma:'A_PRAZO',valor:5}]};
+    await request('/api/vendas',cashier.token,'POST',mistoBody,400); // sem cliente
+    await request('/api/vendas',cashier.token,'POST',{...mistoBody,cliente:{id:cliente.id}},400); // sem limite
+    const resumoAntesMisto=(await request('/api/caixas/'+aberta.id,admin)).resumo;
+    const misto=await request('/api/vendas',cashier.token,'POST',{...mistoBody,cliente:{id:liberado.id}},201);
+    assert.equal(misto.valorTotal,20);assert.equal(misto.dividaRegistrada,true);
+    const contaMista=await get('SELECT valor_original,saldo FROM contas_receber WHERE venda_id=?',[misto.vendaId]);
+    assert.equal(contaMista.valor_original,5);assert.equal(contaMista.saldo,5);
+    const resumoMisto=(await request('/api/caixas/'+aberta.id,admin)).resumo;
+    assert.equal(resumoMisto.totalEntradas-resumoAntesMisto.totalEntradas,15);
+    assert.equal(resumoMisto.totalAPrazo-resumoAntesMisto.totalAPrazo,5);
+    assert.equal(resumoMisto.totalVendas-resumoAntesMisto.totalVendas,20);
+    const saldoMisto=(await request('/api/clientes-prazo?q='+encodeURIComponent(liberado.nome),cashier.token)).clientes.find(c=>c.id===liberado.id);
+    assert.equal(saldoMisto.saldoDevedorGlobal,15);assert.equal(saldoMisto.limiteDisponivel,10.5);
+    await request('/api/vendas',cashier.token,'POST',{...mistoBody,pagamentos:[{forma:'PIX',valor:9},{forma:'A_PRAZO',valor:11}],cliente:{id:liberado.id}},400);
+    await request('/api/vendas-gestao/'+misto.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar venda mista de teste'});
+    assert.equal(await get('SELECT id FROM contas_receber WHERE venda_id=?',[misto.vendaId]),undefined);
     await request('/api/vendas-gestao/'+dentro.vendaId+'/cancelar',supervisor.token,'POST',{motivo:'Cancelar venda dentro do limite de teste'});
     await request('/api/caixas/'+aberta.id+'/operador',cashier.token,'POST',{operador:'01 - MARCOS'});
     const autorizada=await request('/api/vendas',cashier.token,'POST',{...saleM(1,'A_PRAZO'),cliente:{id:cliente.id},autorizarExcessoCredito:true},201);
